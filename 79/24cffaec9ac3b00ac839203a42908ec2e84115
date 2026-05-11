@@ -1,0 +1,23 @@
+.github/FUNDING.yml
+  s_db8ee1c778007f::t_9de1f1a2e5ed3a 1-2
+.github/CODEOWNERS
+  s_db8ee1c778007f::t_94c2cee468100a 1-18
+.gitattributes
+  s_db8ee1c778007f::t_285357419d5262 1-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.6",
+  "base_commit_sha": "7924cffaec9ac3b00ac839203a42908ec2e84115",
+  "prompts": {},
+  "sessions": {
+    "s_db8ee1c778007f": {
+      "agent_id": {
+        "tool": "github-copilot-jetbrains",
+        "id": "1778495080920",
+        "model": "unknown"
+      },
+      "human_author": "Saeid Babaei <saeid.babaei@outlook.com>"
+    }
+  }
+}
