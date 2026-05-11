@@ -80,6 +80,10 @@ Desktop.ini
 # Build output
 out/
 
+# ASP.NET DataProtection keys
+.aspnet/
+**/DataProtection-Keys/
+
 # Misc
 *.tmp
 *.temp
