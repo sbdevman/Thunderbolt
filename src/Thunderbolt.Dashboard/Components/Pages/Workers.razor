@@ -1,0 +1,126 @@
+@page "/workers"
+@rendermode InteractiveServer
+@inject SignalRService SignalR
+@implements IAsyncDisposable
+
+<PageTitle>Thunderbolt - Workers</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Cluster Workers</MudText>
+
+@if (_workers.Count == 0)
+{
+    <MudAlert Severity="Severity.Info" Class="mb-4">
+        No workers connected. Worker status updates are streamed in real time via SignalR.
+    </MudAlert>
+}
+
+<MudGrid>
+    <MudItem xs="12" md="4">
+        <MudPaper Class="pa-4" Elevation="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center">
+                <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Size="Size.Large" Color="Color.Success" />
+                <MudStack Spacing="0">
+                    <MudText Typo="Typo.h4">@_workers.Count(w => w.Value.Status == "Online")</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Online</MudText>
+                </MudStack>
+            </MudStack>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="4">
+        <MudPaper Class="pa-4" Elevation="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center">
+                <MudIcon Icon="@Icons.Material.Filled.People" Size="Size.Large" Color="Color.Primary" />
+                <MudStack Spacing="0">
+                    <MudText Typo="Typo.h4">@_workers.Values.Sum(w => w.ActiveVirtualUsers)</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Active VUs</MudText>
+                </MudStack>
+            </MudStack>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="4">
+        <MudPaper Class="pa-4" Elevation="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center">
+                <MudIcon Icon="@Icons.Material.Filled.Memory" Size="Size.Large" Color="Color.Warning" />
+                <MudStack Spacing="0">
+                    <MudText Typo="Typo.h4">@(_workers.Any() ? _workers.Values.Average(w => w.CpuPercent).ToString("F1") : "0")%</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Avg CPU</MudText>
+                </MudStack>
+            </MudStack>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+<MudPaper Class="mt-4" Elevation="2">
+    <MudTable Items="@_workers.Values.ToList()" Hover="true" Dense="true">
+        <HeaderContent>
+            <MudTh>Worker ID</MudTh>
+            <MudTh>Node Address</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh>Active VUs</MudTh>
+            <MudTh>CPU %</MudTh>
+            <MudTh>Memory (MB)</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Worker ID">
+                <MudText Typo="Typo.body2" Style="font-family: monospace;">@context.WorkerId[..Math.Min(12, context.WorkerId.Length)]…</MudText>
+            </MudTd>
+            <MudTd DataLabel="Node Address">@context.NodeAddress</MudTd>
+            <MudTd DataLabel="Status">
+                <MudChip T="string" Size="Size.Small"
+                         Color="@(context.Status == "Online" ? Color.Success : Color.Error)">
+                    @context.Status
+                </MudChip>
+            </MudTd>
+            <MudTd DataLabel="Active VUs">@context.ActiveVirtualUsers</MudTd>
+            <MudTd DataLabel="CPU %">
+                <MudProgressLinear Color="@(context.CpuPercent > 80 ? Color.Error : Color.Primary)"
+                                   Value="@context.CpuPercent" Class="my-1" />
+            </MudTd>
+            <MudTd DataLabel="Memory">@context.MemoryMb.ToString("N0")</MudTd>
+        </RowTemplate>
+    </MudTable>
+</MudPaper>
+
+@code {
+    private readonly Dictionary<string, WorkerStatusHubMessage> _workers = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        SignalR.OnWorkerStatus += HandleWorkerStatus;
+
+        try
+        {
+            await SignalR.JoinWorkerFeedAsync();
+        }
+        catch
+        {
+            // Gracefully handle if SignalR is unavailable
+        }
+    }
+
+    private void HandleWorkerStatus(WorkerStatusHubMessage msg)
+    {
+        if (msg.Status == "Offline")
+            _workers.Remove(msg.WorkerId);
+        else
+            _workers[msg.WorkerId] = msg;
+
+        InvokeAsync(StateHasChanged);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        SignalR.OnWorkerStatus -= HandleWorkerStatus;
+
+        try
+        {
+            await SignalR.LeaveWorkerFeedAsync();
+        }
+        catch
+        {
+            // Swallow on dispose
+        }
+    }
+}

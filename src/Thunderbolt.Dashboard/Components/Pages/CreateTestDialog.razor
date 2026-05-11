@@ -1,0 +1,57 @@
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="3">
+            <MudSelect T="ScenarioDto" Label="Scenario" @bind-Value="_selectedScenario"
+                       Required="true" RequiredError="Select a scenario"
+                       ToStringFunc="@(s => s?.Name ?? "")" Variant="Variant.Outlined">
+                @foreach (var scenario in Scenarios)
+                {
+                    <MudSelectItem T="ScenarioDto" Value="@scenario">
+                        @scenario.Name (@scenario.Protocol)
+                    </MudSelectItem>
+                }
+            </MudSelect>
+
+            <MudTextField @bind-Value="_testName" Label="Test Name" Variant="Variant.Outlined"
+                          Required="true" RequiredError="Name is required" />
+
+            <MudTextField @bind-Value="_description" Label="Description" Variant="Variant.Outlined"
+                          Lines="3" />
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Submit"
+                   Disabled="@(!IsValid)">
+            Start Test
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public List<ScenarioDto> Scenarios { get; set; } = [];
+
+    private ScenarioDto? _selectedScenario;
+    private string _testName = "";
+    private string _description = "";
+
+    private bool IsValid => _selectedScenario is not null && !string.IsNullOrWhiteSpace(_testName);
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private void Submit()
+    {
+        if (!IsValid) return;
+
+        var request = new CreateTestRequest(
+            _selectedScenario!.ScenarioId,
+            _testName,
+            string.IsNullOrWhiteSpace(_description) ? null : _description);
+
+        MudDialog.Close(DialogResult.Ok(request));
+    }
+}

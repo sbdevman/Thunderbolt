@@ -1,0 +1,173 @@
+@page "/scenarios"
+@rendermode InteractiveServer
+@inject ThunderboltApiClient Api
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+@inject IDialogService DialogService
+
+<PageTitle>Thunderbolt - Scenarios</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
+    <MudText Typo="Typo.h4">Scenarios</MudText>
+    <MudSpacer />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.Add"
+               OnClick="@OpenCreateDialog">New Scenario</MudButton>
+</MudStack>
+
+<MudPaper Elevation="2">
+    <MudTable ServerData="LoadScenarios" @ref="_table" Hover="true" Dense="true"
+              Loading="@_loading" LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh>Name</MudTh>
+            <MudTh>Protocol</MudTh>
+            <MudTh>Created</MudTh>
+            <MudTh>Updated</MudTh>
+            <MudTh>Actions</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Name">@context.Name</MudTd>
+            <MudTd DataLabel="Protocol">
+                <MudChip T="string" Size="Size.Small" Color="Color.Info">@context.Protocol</MudChip>
+            </MudTd>
+            <MudTd DataLabel="Created">@context.CreatedAt.LocalDateTime.ToString("g")</MudTd>
+            <MudTd DataLabel="Updated">@(context.UpdatedAt?.LocalDateTime.ToString("g") ?? "—")</MudTd>
+            <MudTd>
+                <MudStack Row="true" Spacing="0">
+                    <MudIconButton Icon="@Icons.Material.Filled.Visibility" Size="Size.Small"
+                                   Color="Color.Default" title="View Details"
+                                   OnClick="@(() => ViewScenarioDetail(context))" />
+                    <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Size="Size.Small"
+                                   Color="Color.Primary" title="Run Test"
+                                   OnClick="@(() => RunScenario(context))" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                                   Color="Color.Error" title="Delete"
+                                   OnClick="@(() => DeleteScenario(context))" />
+                </MudStack>
+            </MudTd>
+        </RowTemplate>
+        <PagerContent>
+            <MudTablePager />
+        </PagerContent>
+    </MudTable>
+</MudPaper>
+
+@code {
+    private MudTable<ScenarioDto>? _table;
+    private bool _loading;
+
+    private async Task<TableData<ScenarioDto>> LoadScenarios(TableState state, CancellationToken ct)
+    {
+        _loading = true;
+        try
+        {
+            var result = await Api.GetScenariosAsync(state.Page + 1, state.PageSize);
+            return new TableData<ScenarioDto>
+            {
+                Items = result?.Items ?? [],
+                TotalItems = (int)(result?.TotalCount ?? 0)
+            };
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to load scenarios: {ex.Message}", Severity.Error);
+            return new TableData<ScenarioDto> { Items = [], TotalItems = 0 };
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task RunScenario(ScenarioDto scenario)
+    {
+        try
+        {
+            Snackbar.Add("Starting test…", Severity.Info);
+            var test = await Api.CreateTestAsync(new CreateTestRequest(
+                scenario.ScenarioId, $"{scenario.Name} Run", null));
+            if (test is not null)
+            {
+                Navigation.NavigateTo($"/tests/{test.TestId}");
+            }
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add($"Failed to start test: {ex.Message}", Severity.Error);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to start test: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task ViewScenarioDetail(ScenarioDto scenario)
+    {
+        var parameters = new DialogParameters<ScenarioDetailDialog>
+        {
+            { x => x.Scenario, scenario }
+        };
+
+        await DialogService.ShowAsync<ScenarioDetailDialog>(
+            scenario.Name,
+            parameters,
+            new DialogOptions
+            {
+                MaxWidth = MaxWidth.Large,
+                FullWidth = true,
+                CloseOnEscapeKey = true
+            });
+    }
+
+    private async Task DeleteScenario(ScenarioDto scenario)
+    {
+        var confirm = await DialogService.ShowMessageBox(
+            "Delete Scenario",
+            $"Are you sure you want to delete '{scenario.Name}'?",
+            yesText: "Delete", cancelText: "Keep");
+        if (confirm != true) return;
+
+        try
+        {
+            await Api.DeleteScenarioAsync(scenario.ScenarioId);
+            Snackbar.Add($"Scenario '{scenario.Name}' deleted", Severity.Success);
+            if (_table is not null) await _table.ReloadServerData();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add($"Failed to delete scenario: {ex.Message}", Severity.Error);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to delete scenario: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task OpenCreateDialog()
+    {
+        var dialog = await DialogService.ShowAsync<CreateScenarioDialog>("New Scenario",
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        var result = await dialog.Result;
+
+        if (result is { Canceled: false, Data: CreateScenarioRequest request })
+        {
+            try
+            {
+                var scenario = await Api.CreateScenarioAsync(request);
+                if (scenario is not null)
+                {
+                    Snackbar.Add($"Scenario '{scenario.Name}' created", Severity.Success);
+                    if (_table is not null) await _table.ReloadServerData();
+                }
+            }
+            catch (ApiException ex)
+            {
+                Snackbar.Add($"Failed to create scenario: {ex.Message}", Severity.Error);
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add($"Failed to create scenario: {ex.Message}", Severity.Error);
+            }
+        }
+    }
+}

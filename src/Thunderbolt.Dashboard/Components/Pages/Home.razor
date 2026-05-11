@@ -1,0 +1,192 @@
+﻿@page "/"
+@rendermode InteractiveServer
+@inject ThunderboltApiClient Api
+@inject SignalRService SignalR
+@implements IAsyncDisposable
+
+<PageTitle>Thunderbolt - Dashboard</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Dashboard</MudText>
+
+<MudGrid>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Class="pa-4" Elevation="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center">
+                <MudIcon Icon="@Icons.Material.Filled.PlayCircle" Size="Size.Large" Color="Color.Primary" />
+                <MudStack Spacing="0">
+                    <MudText Typo="Typo.h4">@_activeTests</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Active Tests</MudText>
+                </MudStack>
+            </MudStack>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Class="pa-4" Elevation="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center">
+                <MudIcon Icon="@Icons.Material.Filled.Description" Size="Size.Large" Color="Color.Secondary" />
+                <MudStack Spacing="0">
+                    <MudText Typo="Typo.h4">@_totalScenarios</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Scenarios</MudText>
+                </MudStack>
+            </MudStack>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Class="pa-4" Elevation="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center">
+                <MudIcon Icon="@Icons.Material.Filled.Dns" Size="Size.Large" Color="Color.Success" />
+                <MudStack Spacing="0">
+                    <MudText Typo="Typo.h4">@_onlineWorkers</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Workers Online</MudText>
+                </MudStack>
+            </MudStack>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Class="pa-4" Elevation="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center">
+                <MudIcon Icon="@Icons.Material.Filled.Speed" Size="Size.Large" Color="Color.Warning" />
+                <MudStack Spacing="0">
+                    <MudText Typo="Typo.h4">@_totalRequests.ToString("N0")</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Total Requests</MudText>
+                </MudStack>
+            </MudStack>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+<MudGrid Class="mt-4">
+    <MudItem xs="12">
+        <MudPaper Class="pa-4" Elevation="2">
+            <MudText Typo="Typo.h6" Class="mb-3">Recent Tests</MudText>
+            <MudTable Items="@_recentTests" Hover="true" Dense="true" Loading="@_loading">
+                <HeaderContent>
+                    <MudTh>Name</MudTh>
+                    <MudTh>Status</MudTh>
+                    <MudTh>Workers</MudTh>
+                    <MudTh>Requests</MudTh>
+                    <MudTh>Errors</MudTh>
+                    <MudTh>Created</MudTh>
+                    <MudTh>Actions</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Name">@context.TestName</MudTd>
+                    <MudTd DataLabel="Status">
+                        <MudChip T="string" Size="Size.Small" Color="@GetStatusColor(context.Status)">
+                            @context.Status
+                        </MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Workers">@context.WorkerCount</MudTd>
+                    <MudTd DataLabel="Requests">@context.TotalRequests.ToString("N0")</MudTd>
+                    <MudTd DataLabel="Errors">@context.TotalErrors.ToString("N0")</MudTd>
+                    <MudTd DataLabel="Created">@context.CreatedAt.LocalDateTime.ToString("g")</MudTd>
+                    <MudTd>
+                        <MudIconButton Icon="@Icons.Material.Filled.Visibility" Size="Size.Small"
+                                       Href="@($"/tests/{context.TestId}")" />
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private List<LoadTestDto> _recentTests = [];
+    private int _activeTests;
+    private int _totalScenarios;
+    private int _onlineWorkers;
+    private long _totalRequests;
+    private bool _loading = true;
+
+    // Track live worker IDs from SignalR
+    private readonly HashSet<string> _liveWorkerIds = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Load initial data from API
+        try
+        {
+            var testsResult = await Api.GetTestsAsync(1, 10);
+            if (testsResult is not null)
+            {
+                _recentTests = testsResult.Items.ToList();
+                _activeTests = _recentTests.Count(t =>
+                    t.Status is "Running" or "Initializing");
+                _totalRequests = _recentTests.Sum(t => t.TotalRequests);
+            }
+
+            var scenariosResult = await Api.GetScenariosAsync(1, 1);
+            _totalScenarios = (int)(scenariosResult?.TotalCount ?? 0);
+        }
+        catch
+        {
+            // Dashboard gracefully handles API unavailability
+        }
+        finally
+        {
+            _loading = false;
+        }
+
+        // Subscribe to live SignalR feeds
+        SignalR.OnWorkerStatus += HandleWorkerStatus;
+        SignalR.OnTestProgress += HandleTestProgress;
+
+        try
+        {
+            await SignalR.JoinDashboardFeedAsync();
+            await SignalR.JoinWorkerFeedAsync();
+        }
+        catch
+        {
+            // Gracefully handle if SignalR is unavailable
+        }
+    }
+
+    private void HandleWorkerStatus(WorkerStatusHubMessage msg)
+    {
+        if (msg.Status == "Offline")
+            _liveWorkerIds.Remove(msg.WorkerId);
+        else
+            _liveWorkerIds.Add(msg.WorkerId);
+
+        _onlineWorkers = _liveWorkerIds.Count;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void HandleTestProgress(TestProgressHubMessage msg)
+    {
+        // Update request totals and active test count from live feed
+        _totalRequests += msg.TotalRequests;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private static Color GetStatusColor(string status) => status switch
+    {
+        "Running" => Color.Success,
+        "Initializing" => Color.Info,
+        "Created" => Color.Info,
+        "Completed" => Color.Default,
+        "Failed" => Color.Error,
+        "Cancelled" => Color.Warning,
+        _ => Color.Default
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        SignalR.OnWorkerStatus -= HandleWorkerStatus;
+        SignalR.OnTestProgress -= HandleTestProgress;
+
+        try
+        {
+            await SignalR.LeaveDashboardFeedAsync();
+            await SignalR.LeaveWorkerFeedAsync();
+        }
+        catch
+        {
+            // Swallow on dispose
+        }
+    }
+}

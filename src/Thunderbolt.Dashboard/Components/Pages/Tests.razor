@@ -1,0 +1,191 @@
+@page "/tests"
+@rendermode InteractiveServer
+@inject ThunderboltApiClient Api
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+@inject IDialogService DialogService
+
+<PageTitle>Thunderbolt - Load Tests</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
+    <MudText Typo="Typo.h4">Load Tests</MudText>
+    <MudSpacer />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.Add"
+               OnClick="@OpenCreateDialog">New Test</MudButton>
+</MudStack>
+
+<MudPaper Elevation="2">
+    <MudTable ServerData="LoadTests" @ref="_table" Hover="true" Dense="true"
+              Loading="@_loading" LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh><MudTableSortLabel SortLabel="name" T="LoadTestDto">Name</MudTableSortLabel></MudTh>
+            <MudTh>Scenario</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh>Workers</MudTh>
+            <MudTh>VUs</MudTh>
+            <MudTh>Requests</MudTh>
+            <MudTh>Errors</MudTh>
+            <MudTh>Duration</MudTh>
+            <MudTh>Created</MudTh>
+            <MudTh>Actions</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Name">
+                <MudLink Href="@($"/tests/{context.TestId}")">@context.TestName</MudLink>
+            </MudTd>
+            <MudTd DataLabel="Scenario">@context.ScenarioId[..Math.Min(8, context.ScenarioId.Length)]...</MudTd>
+            <MudTd DataLabel="Status">
+                <MudChip T="string" Size="Size.Small" Color="@GetStatusColor(context.Status)">
+                    @context.Status
+                </MudChip>
+            </MudTd>
+            <MudTd DataLabel="Workers">@context.WorkerCount</MudTd>
+            <MudTd DataLabel="VUs">@context.TargetVirtualUsers</MudTd>
+            <MudTd DataLabel="Requests">@context.TotalRequests.ToString("N0")</MudTd>
+            <MudTd DataLabel="Errors">@context.TotalErrors.ToString("N0")</MudTd>
+            <MudTd DataLabel="Duration">
+                @(context.DurationSeconds.HasValue
+                    ? TimeSpan.FromSeconds(context.DurationSeconds.Value).ToString(@"hh\:mm\:ss")
+                    : "—")
+            </MudTd>
+            <MudTd DataLabel="Created">@context.CreatedAt.LocalDateTime.ToString("g")</MudTd>
+            <MudTd>
+                <MudStack Row="true" Spacing="0">
+                    <MudIconButton Icon="@Icons.Material.Filled.Visibility" Size="Size.Small"
+                                   Href="@($"/tests/{context.TestId}")" />
+                    @if (context.Status is "Running" or "Initializing")
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Stop" Size="Size.Small"
+                                       Color="Color.Error"
+                                       OnClick="@(() => StopTest(context.TestId))" />
+                    }
+                    @if (context.Status is "Created" or "Initializing")
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Cancel" Size="Size.Small"
+                                       Color="Color.Warning"
+                                       OnClick="@(() => CancelTest(context.TestId))" />
+                    }
+                </MudStack>
+            </MudTd>
+        </RowTemplate>
+        <PagerContent>
+            <MudTablePager />
+        </PagerContent>
+    </MudTable>
+</MudPaper>
+
+@code {
+    private MudTable<LoadTestDto>? _table;
+    private bool _loading;
+
+    private async Task<TableData<LoadTestDto>> LoadTests(TableState state, CancellationToken ct)
+    {
+        _loading = true;
+        try
+        {
+            var result = await Api.GetTestsAsync(state.Page + 1, state.PageSize);
+            return new TableData<LoadTestDto>
+            {
+                Items = result?.Items ?? [],
+                TotalItems = (int)(result?.TotalCount ?? 0)
+            };
+        }
+        catch
+        {
+            Snackbar.Add("Failed to load tests", Severity.Error);
+            return new TableData<LoadTestDto> { Items = [], TotalItems = 0 };
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task StopTest(string testId)
+    {
+        try
+        {
+            await Api.StopTestAsync(testId);
+            Snackbar.Add("Test stop command sent", Severity.Success);
+            if (_table is not null) await _table.ReloadServerData();
+        }
+        catch
+        {
+            Snackbar.Add("Failed to stop test", Severity.Error);
+        }
+    }
+
+    private async Task CancelTest(string testId)
+    {
+        var confirm = await DialogService.ShowMessageBox(
+            "Cancel Test",
+            "Are you sure you want to cancel this test? This cannot be undone.",
+            yesText: "Cancel Test", cancelText: "Keep");
+        if (confirm != true) return;
+
+        try
+        {
+            await Api.CancelTestAsync(testId);
+            Snackbar.Add("Test cancelled", Severity.Success);
+            if (_table is not null) await _table.ReloadServerData();
+        }
+        catch
+        {
+            Snackbar.Add("Failed to cancel test", Severity.Error);
+        }
+    }
+
+    private async Task OpenCreateDialog()
+    {
+        var scenarios = await Api.GetScenariosAsync(1, 100);
+        var scenarioList = scenarios?.Items?.ToList() ?? [];
+
+        if (scenarioList.Count == 0)
+        {
+            Snackbar.Add("No scenarios found. Create a scenario first.", Severity.Warning);
+            Navigation.NavigateTo("/scenarios");
+            return;
+        }
+
+        var parameters = new DialogParameters<CreateTestDialog>
+        {
+            { x => x.Scenarios, scenarioList }
+        };
+
+        var dialog = await DialogService.ShowAsync<CreateTestDialog>("New Load Test", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var result = await dialog.Result;
+
+        if (result is { Canceled: false, Data: CreateTestRequest request })
+        {
+            try
+            {
+                var test = await Api.CreateTestAsync(request);
+                if (test is not null)
+                {
+                    Snackbar.Add($"Test '{test.TestName}' created", Severity.Success);
+                    Navigation.NavigateTo($"/tests/{test.TestId}");
+                }
+            }
+            catch (ApiException ex)
+            {
+                Snackbar.Add($"Failed to create test: {ex.Message}", Severity.Error);
+            }
+            catch
+            {
+                Snackbar.Add("Failed to create test", Severity.Error);
+            }
+        }
+    }
+
+    private static Color GetStatusColor(string status) => status switch
+    {
+        "Running" => Color.Success,
+        "Initializing" => Color.Info,
+        "Completed" => Color.Default,
+        "Failed" => Color.Error,
+        "Cancelled" => Color.Warning,
+        _ => Color.Default
+    };
+}

@@ -1,0 +1,45 @@
+@page "/settings"
+@rendermode InteractiveServer
+
+<PageTitle>Thunderbolt - Settings</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Settings</MudText>
+
+<MudGrid>
+    <MudItem xs="12" md="6">
+        <MudPaper Class="pa-4" Elevation="2">
+            <MudText Typo="Typo.h6" Class="mb-3">Cluster Configuration</MudText>
+            <MudTextField @bind-Value="_clusterHostname" Label="Cluster Hostname" Variant="Variant.Outlined" ReadOnly="true" />
+            <MudTextField @bind-Value="_clusterPort" Label="Cluster Port" Variant="Variant.Outlined" ReadOnly="true" Class="mt-2" />
+            <MudTextField @bind-Value="_clusterRole" Label="Node Role" Variant="Variant.Outlined" ReadOnly="true" Class="mt-2" />
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="6">
+        <MudPaper Class="pa-4" Elevation="2">
+            <MudText Typo="Typo.h6" Class="mb-3">Data Stores</MudText>
+            <MudTextField @bind-Value="_postgresStatus" Label="PostgreSQL (Marten)" Variant="Variant.Outlined" ReadOnly="true" />
+            <MudTextField @bind-Value="_influxStatus" Label="InfluxDB" Variant="Variant.Outlined" ReadOnly="true" Class="mt-2" />
+            <MudTextField @bind-Value="_kafkaStatus" Label="Kafka" Variant="Variant.Outlined" ReadOnly="true" Class="mt-2" />
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12">
+        <MudPaper Class="pa-4" Elevation="2">
+            <MudText Typo="Typo.h6" Class="mb-3">Loaded Plugins</MudText>
+            <MudAlert Severity="Severity.Info">
+                Plugin status is determined at startup by the Worker/Coordinator nodes.
+                Use the API <code>/api/v1/plugins</code> endpoint to query loaded plugins.
+            </MudAlert>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private string _clusterHostname = "localhost";
+    private string _clusterPort = "8558";
+    private string _clusterRole = "dashboard";
+    private string _postgresStatus = "Configured";
+    private string _influxStatus = "Configured";
+    private string _kafkaStatus = "Configured";
+}

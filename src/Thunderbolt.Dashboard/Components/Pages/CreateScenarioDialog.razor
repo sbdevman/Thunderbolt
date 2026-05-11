@@ -1,0 +1,58 @@
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="3">
+            <MudTextField @bind-Value="_name" Label="Scenario Name" Variant="Variant.Outlined"
+                          Required="true" RequiredError="Name is required" />
+
+            <MudSelect T="string" Label="Protocol" @bind-Value="_protocol"
+                       Required="true" RequiredError="Select a protocol" Variant="Variant.Outlined">
+                <MudSelectItem T="string" Value="@("http")">HTTP</MudSelectItem>
+                <MudSelectItem T="string" Value="@("websocket")">WebSocket</MudSelectItem>
+                <MudSelectItem T="string" Value="@("grpc")">gRPC</MudSelectItem>
+                <MudSelectItem T="string" Value="@("mqtt")">MQTT</MudSelectItem>
+                <MudSelectItem T="string" Value="@("amqp")">AMQP</MudSelectItem>
+                <MudSelectItem T="string" Value="@("tcp")">Raw TCP</MudSelectItem>
+            </MudSelect>
+
+            <MudTextField @bind-Value="_definitionJson" Label="Scenario Definition (JSON)"
+                          Variant="Variant.Outlined" Lines="10"
+                          Required="true" RequiredError="Definition is required"
+                          Placeholder="@_placeholder" />
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Submit"
+                   Disabled="@(!IsValid)">
+            Create Scenario
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    private string _name = "";
+    private string _protocol = "http";
+    private string _definitionJson = "";
+
+    private const string _placeholder =
+        "{\n  \"baseUrl\": \"https://example.com\",\n  \"steps\": [\n    { \"method\": \"GET\", \"path\": \"/\" }\n  ],\n  \"loadProfile\": {\n    \"type\": \"rampup\",\n    \"fromUsers\": 1,\n    \"toUsers\": 100,\n    \"durationSeconds\": 60\n  }\n}";
+
+    private bool IsValid =>
+        !string.IsNullOrWhiteSpace(_name) &&
+        !string.IsNullOrWhiteSpace(_protocol) &&
+        !string.IsNullOrWhiteSpace(_definitionJson);
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private void Submit()
+    {
+        if (!IsValid) return;
+
+        var request = new CreateScenarioRequest(_name, _protocol, _definitionJson.Trim());
+        MudDialog.Close(DialogResult.Ok(request));
+    }
+}

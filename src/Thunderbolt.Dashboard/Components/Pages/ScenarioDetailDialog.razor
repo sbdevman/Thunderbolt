@@ -1,0 +1,257 @@
+@using System.Text.Json
+
+<MudDialog>
+    <DialogContent>
+        @if (Scenario is not null)
+        {
+            <MudStack Spacing="3">
+                <MudSimpleTable Dense="true" Hover="true" Class="mb-2">
+                    <tbody>
+                        <tr><td><strong>Scenario ID</strong></td><td>@Scenario.ScenarioId</td></tr>
+                        <tr><td><strong>Name</strong></td><td>@Scenario.Name</td></tr>
+                        <tr>
+                            <td><strong>Protocol</strong></td>
+                            <td><MudChip T="string" Size="Size.Small" Color="Color.Info">@Scenario.Protocol</MudChip></td>
+                        </tr>
+                        <tr><td><strong>Created</strong></td><td>@Scenario.CreatedAt.LocalDateTime.ToString("F")</td></tr>
+                        <tr>
+                            <td><strong>Updated</strong></td>
+                            <td>@(Scenario.UpdatedAt?.LocalDateTime.ToString("F") ?? "—")</td>
+                        </tr>
+                    </tbody>
+                </MudSimpleTable>
+
+                @if (_parsed is not null)
+                {
+                    @if (_description is not null)
+                    {
+                        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                            @_description
+                        </MudAlert>
+                    }
+
+                    @if (_loadProfile is not null)
+                    {
+                        <MudText Typo="Typo.h6">Load Profile</MudText>
+                        <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                            <thead>
+                                <tr>
+                                    <th>Type</th>
+                                    <th>Detail</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td><strong>@_loadProfileType</strong></td>
+                                    <td>
+                                        @if (_stages is not null)
+                                        {
+                                            <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                                                @foreach (var stage in _stages)
+                                                {
+                                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
+                                                        @stage
+                                                    </MudChip>
+                                                }
+                                            </MudStack>
+                                        }
+                                        else
+                                        {
+                                            <span>@_loadProfile.Value.ToString()</span>
+                                        }
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </MudSimpleTable>
+                    }
+
+                    @if (_steps.Count > 0)
+                    {
+                        <MudText Typo="Typo.h6">Steps (@_steps.Count)</MudText>
+                        <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Name</th>
+                                    <th>Method</th>
+                                    <th>URL</th>
+                                    <th>Think Time</th>
+                                    <th>Timeout</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (var i = 0; i < _steps.Count; i++)
+                                {
+                                    var step = _steps[i];
+                                    <tr>
+                                        <td>@(i + 1)</td>
+                                        <td><strong>@step.Name</strong></td>
+                                        <td>
+                                            <MudChip T="string" Size="Size.Small" Variant="Variant.Filled"
+                                                     Color="@GetMethodColor(step.Method)">
+                                                @step.Method
+                                            </MudChip>
+                                        </td>
+                                        <td Style="max-width:300px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"
+                                            title="@step.Url">
+                                            @step.Url
+                                        </td>
+                                        <td>@(step.ThinkTimeMs.HasValue ? $"{step.ThinkTimeMs}ms" : "—")</td>
+                                        <td>@(step.TimeoutSeconds.HasValue ? $"{step.TimeoutSeconds}s" : "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    }
+
+                    @if (_assertions.Count > 0)
+                    {
+                        <MudText Typo="Typo.h6">Assertions (@_assertions.Count)</MudText>
+                        <MudStack Spacing="1">
+                            @foreach (var assertion in _assertions)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
+                                         Icon="@Icons.Material.Filled.Rule">
+                                    @assertion
+                                </MudChip>
+                            }
+                        </MudStack>
+                    }
+                }
+
+                <MudExpansionPanels Elevation="0" Dense="true" Class="mt-2">
+                    <MudExpansionPanel Text="Raw JSON Definition" MaxHeight="400">
+                        <pre style="overflow:auto; font-size:0.8rem; background:#1e1e1e; color:#d4d4d4; padding:12px; border-radius:4px;">@_formattedJson</pre>
+                    </MudExpansionPanel>
+                </MudExpansionPanels>
+            </MudStack>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Close">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public ScenarioDto? Scenario { get; set; }
+
+    private JsonElement? _parsed;
+    private string? _description;
+    private JsonElement? _loadProfile;
+    private string _loadProfileType = "";
+    private List<string>? _stages;
+    private List<StepInfo> _steps = [];
+    private List<string> _assertions = [];
+    private string _formattedJson = "";
+
+    protected override void OnParametersSet()
+    {
+        if (Scenario is null) return;
+
+        _formattedJson = FormatJson(Scenario.DefinitionJson);
+
+        try
+        {
+            _parsed = JsonSerializer.Deserialize<JsonElement>(Scenario.DefinitionJson);
+            ParseDefinition(_parsed.Value);
+        }
+        catch
+        {
+            // If JSON is invalid, we'll still show the raw JSON
+        }
+    }
+
+    private void ParseDefinition(JsonElement root)
+    {
+        if (root.TryGetProperty("description", out var desc))
+            _description = desc.GetString();
+
+        if (root.TryGetProperty("loadProfile", out var lp))
+        {
+            _loadProfile = lp;
+            _loadProfileType = lp.TryGetProperty("type", out var lpType) ? lpType.GetString() ?? "unknown" : "unknown";
+
+            if (lp.TryGetProperty("stages", out var stagesEl) && stagesEl.ValueKind == JsonValueKind.Array)
+            {
+                _stages = [];
+                foreach (var stage in stagesEl.EnumerateArray())
+                {
+                    var users = stage.TryGetProperty("users", out var u) ? u.GetInt32() : 0;
+                    var duration = stage.TryGetProperty("durationSeconds", out var d) ? d.GetInt32() : 0;
+                    _stages.Add($"{users} users × {duration}s");
+                }
+            }
+        }
+
+        if (root.TryGetProperty("steps", out var stepsEl) && stepsEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var step in stepsEl.EnumerateArray())
+            {
+                _steps.Add(new StepInfo
+                {
+                    Name = step.TryGetProperty("name", out var n) ? n.GetString() ?? "—" : "—",
+                    Method = step.TryGetProperty("method", out var m) ? m.GetString() ?? "—" : "—",
+                    Url = step.TryGetProperty("url", out var u) ? u.GetString() ?? "" : "",
+                    ThinkTimeMs = step.TryGetProperty("thinkTimeMs", out var t) ? t.GetInt32() : null,
+                    TimeoutSeconds = step.TryGetProperty("timeoutSeconds", out var to) ? to.GetInt32() : null
+                });
+            }
+        }
+
+        if (root.TryGetProperty("assertions", out var assertEl) && assertEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var a in assertEl.EnumerateArray())
+            {
+                var type = a.TryGetProperty("type", out var at) ? at.GetString() ?? "" : "";
+                var text = type switch
+                {
+                    "response_time_percentile" =>
+                        $"P{(a.TryGetProperty("percentile", out var p) ? p.GetInt32() : 0)} ≤ {(a.TryGetProperty("maxMs", out var ms) ? ms.GetInt32() : 0)}ms",
+                    "error_rate" =>
+                        $"Error rate ≤ {(a.TryGetProperty("maxErrorRate", out var er) ? er.GetDouble() * 100 : 0):F1}%",
+                    "throughput" =>
+                        $"Throughput ≥ {(a.TryGetProperty("minRps", out var rps) ? rps.GetInt32() : 0)} rps",
+                    _ => a.ToString()
+                };
+                _assertions.Add(text);
+            }
+        }
+    }
+
+    private static string FormatJson(string json)
+    {
+        try
+        {
+            var doc = JsonSerializer.Deserialize<JsonElement>(json);
+            return JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true });
+        }
+        catch
+        {
+            return json;
+        }
+    }
+
+    private static Color GetMethodColor(string method) => method.ToUpperInvariant() switch
+    {
+        "GET" => Color.Success,
+        "POST" => Color.Primary,
+        "PUT" => Color.Warning,
+        "DELETE" => Color.Error,
+        "PATCH" => Color.Secondary,
+        _ => Color.Default
+    };
+
+    private void Close() => MudDialog.Cancel();
+
+    private sealed class StepInfo
+    {
+        public string Name { get; init; } = "";
+        public string Method { get; init; } = "";
+        public string Url { get; init; } = "";
+        public int? ThinkTimeMs { get; init; }
+        public int? TimeoutSeconds { get; init; }
+    }
+}
+

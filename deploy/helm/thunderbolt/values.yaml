@@ -1,0 +1,105 @@
+# Default values for Thunderbolt Helm chart
+
+image:
+  registry: ghcr.io
+  pullPolicy: IfNotPresent
+  tag: "0.1.0"
+
+coordinator:
+  replicaCount: 1
+  image:
+    repository: thunderbolt/coordinator
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  akka:
+    port: 8558
+    role: coordinator
+
+worker:
+  replicaCount: 3
+  image:
+    repository: thunderbolt/worker
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+  akka:
+    port: 8558
+    role: worker
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 50
+    targetCPUUtilizationPercentage: 70
+
+api:
+  replicaCount: 2
+  image:
+    repository: thunderbolt/api
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  service:
+    type: ClusterIP
+    port: 8080
+  ingress:
+    enabled: true
+    className: nginx
+    hosts:
+      - host: thunderbolt-api.example.com
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+
+dashboard:
+  replicaCount: 1
+  image:
+    repository: thunderbolt/dashboard
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  service:
+    type: ClusterIP
+    port: 8080
+  ingress:
+    enabled: true
+    className: nginx
+    hosts:
+      - host: thunderbolt.example.com
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+
+postgresql:
+  connectionString: "Host=postgresql;Database=thunderbolt;Username=thunderbolt;Password=thunderbolt"
+
+influxdb:
+  url: "http://influxdb:8086"
+  token: ""
+  organization: thunderbolt
+  bucket: metrics
+
+kafka:
+  bootstrapServers: "kafka:9092"
+
+serviceAccount:
+  create: true
+  name: thunderbolt

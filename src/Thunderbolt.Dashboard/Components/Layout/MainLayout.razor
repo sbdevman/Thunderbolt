@@ -1,0 +1,72 @@
+﻿@inherits LayoutComponentBase
+
+<MudThemeProvider Theme="_theme" IsDarkMode="_isDarkMode" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="1" Dense="true">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
+                       OnClick="@ToggleDrawer" />
+        <MudIcon Icon="@Icons.Material.Filled.FlashOn" Size="Size.Large" Class="mr-2" />
+        <MudText Typo="Typo.h6">Thunderbolt</MudText>
+        <MudSpacer />
+        <MudText Typo="Typo.body2" Class="mr-4">Load Testing Platform</MudText>
+        <MudTooltip Text="@(_isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode")">
+            <MudIconButton Icon="@(_isDarkMode ? Icons.Material.Filled.DarkMode : Icons.Material.Filled.LightMode)"
+                           Color="Color.Inherit"
+                           OnClick="@ToggleDarkMode" />
+        </MudTooltip>
+    </MudAppBar>
+
+    <MudDrawer @bind-Open="_drawerOpen" Elevation="2" Variant="DrawerVariant.Mini"
+               OpenMiniOnHover="true">
+        <MudNavMenu>
+            <MudNavLink Href="/" Match="NavLinkMatch.All"
+                        Icon="@Icons.Material.Filled.Dashboard">Dashboard</MudNavLink>
+            <MudNavLink Href="/tests"
+                        Icon="@Icons.Material.Filled.PlayCircle">Load Tests</MudNavLink>
+            <MudNavLink Href="/tests/compare"
+                        Icon="@Icons.Material.Filled.CompareArrows">Compare Tests</MudNavLink>
+            <MudNavLink Href="/scenarios"
+                        Icon="@Icons.Material.Filled.Description">Scenarios</MudNavLink>
+            <MudNavLink Href="/workers"
+                        Icon="@Icons.Material.Filled.Dns">Workers</MudNavLink>
+            <MudNavLink Href="/ai"
+                        Icon="@Icons.Material.Filled.AutoAwesome">AI Assistant</MudNavLink>
+            <MudNavLink Href="/settings"
+                        Icon="@Icons.Material.Filled.Settings">Settings</MudNavLink>
+        </MudNavMenu>
+    </MudDrawer>
+
+    <MudMainContent Class="pt-16 px-4">
+        @Body
+    </MudMainContent>
+</MudLayout>
+
+@code {
+    private bool _drawerOpen = true;
+    private bool _isDarkMode = true;
+
+    private readonly MudTheme _theme = new()
+    {
+        PaletteLight = new PaletteLight
+        {
+            Primary = "#1976D2",
+            Secondary = "#FF9800",
+            AppbarBackground = "#1976D2"
+        },
+        PaletteDark = new PaletteDark
+        {
+            Primary = "#42A5F5",
+            Secondary = "#FFB74D",
+            Surface = "#1E1E2E",
+            Background = "#121212",
+            AppbarBackground = "#1E1E2E"
+        }
+    };
+
+    private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
+    private void ToggleDarkMode() => _isDarkMode = !_isDarkMode;
+}

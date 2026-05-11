@@ -1,0 +1,357 @@
+@page "/tests/compare"
+@rendermode InteractiveServer
+@inject ThunderboltApiClient Api
+@inject ThunderboltAiClient AiClient
+@inject ISnackbar Snackbar
+
+<PageTitle>Thunderbolt - Compare Tests</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
+    <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Href="/tests" />
+    <MudText Typo="Typo.h4">Compare Test Results</MudText>
+</MudStack>
+
+@* ── Test Picker ── *@
+<MudPaper Class="pa-4 mb-4" Elevation="2">
+    <MudText Typo="Typo.h6" Class="mb-3">Select Tests to Compare</MudText>
+    <MudGrid>
+        <MudItem xs="12" md="5">
+            <MudSelect T="string" Label="Baseline (Reference) Test" @bind-Value="_baselineTestId"
+                       Variant="Variant.Outlined" AnchorOrigin="Origin.BottomCenter"
+                       Disabled="@(_tests is null)">
+                @if (_tests is not null)
+                {
+                    @foreach (var test in _tests.Where(t => t.Status == "Completed"))
+                    {
+                        <MudSelectItem Value="@test.TestId">
+                            @test.TestName (@test.CreatedAt.LocalDateTime.ToString("g"))
+                        </MudSelectItem>
+                    }
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" md="2" Class="d-flex align-center justify-center">
+            <MudIcon Icon="@Icons.Material.Filled.CompareArrows" Size="Size.Large" Color="Color.Primary" />
+        </MudItem>
+        <MudItem xs="12" md="5">
+            <MudSelect T="string" Label="Candidate (New) Test" @bind-Value="_candidateTestId"
+                       Variant="Variant.Outlined" AnchorOrigin="Origin.BottomCenter"
+                       Disabled="@(_tests is null)">
+                @if (_tests is not null)
+                {
+                    @foreach (var test in _tests.Where(t => t.Status == "Completed"))
+                    {
+                        <MudSelectItem Value="@test.TestId">
+                            @test.TestName (@test.CreatedAt.LocalDateTime.ToString("g"))
+                        </MudSelectItem>
+                    }
+                }
+            </MudSelect>
+        </MudItem>
+    </MudGrid>
+    <MudStack Row="true" Justify="Justify.Center" Class="mt-4">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Compare"
+                   Disabled="@(!CanCompare)"
+                   OnClick="RunComparison">
+            @if (_comparing)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                @:Comparing…
+            }
+            else
+            {
+                @:Compare Tests
+            }
+        </MudButton>
+    </MudStack>
+</MudPaper>
+
+@* ── Comparison Results ── *@
+@if (_result is not null)
+{
+    var data = _result.HumanComparison;
+
+    @if (!data.SameScenario)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-4">
+            These tests use different scenarios. The comparison may not be meaningful.
+        </MudAlert>
+    }
+
+    @* ── Human-Readable Side-by-Side Table ── *@
+    <MudPaper Class="pa-4 mb-4" Elevation="2">
+        <MudText Typo="Typo.h6" Class="mb-3">
+            <MudIcon Icon="@Icons.Material.Filled.TableChart" Class="mr-1" />
+            Side-by-Side Comparison
+        </MudText>
+        <MudSimpleTable Dense="true" Hover="true" Bordered="true">
+            <thead>
+                <tr>
+                    <th>Metric</th>
+                    <th>@data.BaselineTestName (Baseline)</th>
+                    <th>@data.CandidateTestName (Candidate)</th>
+                    <th>Delta</th>
+                    <th>Verdict</th>
+                </tr>
+            </thead>
+            <tbody>
+                @* Total Requests *@
+                <tr>
+                    <td><strong>Total Requests</strong></td>
+                    <td>@data.BaselineTotalRequests.ToString("N0")</td>
+                    <td>@data.CandidateTotalRequests.ToString("N0")</td>
+                    <td>@FormatDelta(data.CandidateTotalRequests - data.BaselineTotalRequests)</td>
+                    <td>@Verdict(data.CandidateTotalRequests, data.BaselineTotalRequests, higherIsBetter: true)</td>
+                </tr>
+                @* Error Rate *@
+                <tr>
+                    <td><strong>Error Rate (%)</strong></td>
+                    <td>@data.BaselineErrorRate.ToString("F2")%</td>
+                    <td>@data.CandidateErrorRate.ToString("F2")%</td>
+                    <td>@FormatDelta(data.CandidateErrorRate - data.BaselineErrorRate, "%")</td>
+                    <td>@Verdict(data.CandidateErrorRate, data.BaselineErrorRate, higherIsBetter: false)</td>
+                </tr>
+                @* Duration *@
+                <tr>
+                    <td><strong>Duration (s)</strong></td>
+                    <td>@FormatNullable(data.BaselineDurationSeconds, "F1")</td>
+                    <td>@FormatNullable(data.CandidateDurationSeconds, "F1")</td>
+                    <td>@FormatNullableDelta(data.CandidateDurationSeconds, data.BaselineDurationSeconds, "s")</td>
+                    <td>@NullableVerdict(data.CandidateDurationSeconds, data.BaselineDurationSeconds, higherIsBetter: false)</td>
+                </tr>
+                @* Workers *@
+                <tr>
+                    <td><strong>Workers</strong></td>
+                    <td>@data.BaselineWorkerCount</td>
+                    <td>@data.CandidateWorkerCount</td>
+                    <td>@FormatDelta(data.CandidateWorkerCount - data.BaselineWorkerCount)</td>
+                    <td><MudChip T="string" Size="Size.Small" Color="Color.Default">Info</MudChip></td>
+                </tr>
+                @* Virtual Users *@
+                <tr>
+                    <td><strong>Virtual Users</strong></td>
+                    <td>@data.BaselineVirtualUsers</td>
+                    <td>@data.CandidateVirtualUsers</td>
+                    <td>@FormatDelta(data.CandidateVirtualUsers - data.BaselineVirtualUsers)</td>
+                    <td><MudChip T="string" Size="Size.Small" Color="Color.Default">Info</MudChip></td>
+                </tr>
+                @* Assertions *@
+                <tr>
+                    <td><strong>Assertions Passed</strong></td>
+                    <td>@FormatBool(data.BaselineAssertionsPassed)</td>
+                    <td>@FormatBool(data.CandidateAssertionsPassed)</td>
+                    <td>—</td>
+                    <td>@AssertionVerdict(data.CandidateAssertionsPassed, data.BaselineAssertionsPassed)</td>
+                </tr>
+                @* P50 Latency *@
+                @if (data.BaselineP50Ms.HasValue || data.CandidateP50Ms.HasValue)
+                {
+                    <tr>
+                        <td><strong>P50 Latency (ms)</strong></td>
+                        <td>@FormatNullable(data.BaselineP50Ms, "F1")</td>
+                        <td>@FormatNullable(data.CandidateP50Ms, "F1")</td>
+                        <td>@FormatNullableDelta(data.CandidateP50Ms, data.BaselineP50Ms, "ms")</td>
+                        <td>@NullableVerdict(data.CandidateP50Ms, data.BaselineP50Ms, higherIsBetter: false)</td>
+                    </tr>
+                }
+                @* P90 Latency *@
+                @if (data.BaselineP90Ms.HasValue || data.CandidateP90Ms.HasValue)
+                {
+                    <tr>
+                        <td><strong>P90 Latency (ms)</strong></td>
+                        <td>@FormatNullable(data.BaselineP90Ms, "F1")</td>
+                        <td>@FormatNullable(data.CandidateP90Ms, "F1")</td>
+                        <td>@FormatNullableDelta(data.CandidateP90Ms, data.BaselineP90Ms, "ms")</td>
+                        <td>@NullableVerdict(data.CandidateP90Ms, data.BaselineP90Ms, higherIsBetter: false)</td>
+                    </tr>
+                }
+                @* P95 Latency *@
+                @if (data.BaselineP95Ms.HasValue || data.CandidateP95Ms.HasValue)
+                {
+                    <tr>
+                        <td><strong>P95 Latency (ms)</strong></td>
+                        <td>@FormatNullable(data.BaselineP95Ms, "F1")</td>
+                        <td>@FormatNullable(data.CandidateP95Ms, "F1")</td>
+                        <td>@FormatNullableDelta(data.CandidateP95Ms, data.BaselineP95Ms, "ms")</td>
+                        <td>@NullableVerdict(data.CandidateP95Ms, data.BaselineP95Ms, higherIsBetter: false)</td>
+                    </tr>
+                }
+                @* P99 Latency *@
+                @if (data.BaselineP99Ms.HasValue || data.CandidateP99Ms.HasValue)
+                {
+                    <tr>
+                        <td><strong>P99 Latency (ms)</strong></td>
+                        <td>@FormatNullable(data.BaselineP99Ms, "F1")</td>
+                        <td>@FormatNullable(data.CandidateP99Ms, "F1")</td>
+                        <td>@FormatNullableDelta(data.CandidateP99Ms, data.BaselineP99Ms, "ms")</td>
+                        <td>@NullableVerdict(data.CandidateP99Ms, data.BaselineP99Ms, higherIsBetter: false)</td>
+                    </tr>
+                }
+                @* RPS *@
+                @if (data.BaselineRps.HasValue || data.CandidateRps.HasValue)
+                {
+                    <tr>
+                        <td><strong>Requests/sec</strong></td>
+                        <td>@FormatNullable(data.BaselineRps, "F1")</td>
+                        <td>@FormatNullable(data.CandidateRps, "F1")</td>
+                        <td>@FormatNullableDelta(data.CandidateRps, data.BaselineRps, "rps")</td>
+                        <td>@NullableVerdict(data.CandidateRps, data.BaselineRps, higherIsBetter: true)</td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    </MudPaper>
+
+    @* ── AI Analysis Report ── *@
+    <MudPaper Class="pa-4 mb-4" Elevation="2">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+            <MudIcon Icon="@Icons.Material.Filled.Psychology" Color="Color.Secondary" />
+            <MudText Typo="Typo.h6">AI Comparison Analysis</MudText>
+            <MudSpacer />
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                Generated @_result.GeneratedAt.LocalDateTime.ToString("g")
+            </MudText>
+        </MudStack>
+        @((MarkupString)RenderMarkdown(_result.Report))
+    </MudPaper>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "baseline")]
+    public string? PreselectedBaseline { get; set; }
+
+    [SupplyParameterFromQuery(Name = "candidate")]
+    public string? PreselectedCandidate { get; set; }
+
+    private List<LoadTestDto>? _tests;
+    private string? _baselineTestId;
+    private string? _candidateTestId;
+    private bool _comparing;
+    private AiComparisonResponseDto? _result;
+
+    private bool CanCompare =>
+        !_comparing
+        && !string.IsNullOrEmpty(_baselineTestId)
+        && !string.IsNullOrEmpty(_candidateTestId)
+        && _baselineTestId != _candidateTestId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var paged = await Api.GetTestsAsync(1, 100);
+            _tests = paged?.Items?.ToList() ?? [];
+        }
+        catch
+        {
+            Snackbar.Add("Failed to load tests", Severity.Error);
+            _tests = [];
+        }
+
+        // Pre-select from query string if navigating from TestDetail page
+        if (!string.IsNullOrEmpty(PreselectedBaseline))
+            _baselineTestId = PreselectedBaseline;
+        if (!string.IsNullOrEmpty(PreselectedCandidate))
+            _candidateTestId = PreselectedCandidate;
+    }
+
+    private async Task RunComparison()
+    {
+        if (!CanCompare) return;
+
+        _comparing = true;
+        _result = null;
+        StateHasChanged();
+
+        try
+        {
+            _result = await AiClient.CompareTestsAsync(_baselineTestId!, _candidateTestId!);
+            if (_result is null)
+                Snackbar.Add("Comparison returned no results", Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Comparison failed: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _comparing = false;
+        }
+    }
+
+    // ── Formatting helpers ──
+
+    private static string FormatDelta(double delta, string suffix = "")
+    {
+        var sign = delta > 0 ? "+" : "";
+        return $"{sign}{delta:N0}{suffix}";
+    }
+
+    private static string FormatDelta(long delta, string suffix = "")
+    {
+        var sign = delta > 0 ? "+" : "";
+        return $"{sign}{delta:N0}{suffix}";
+    }
+
+    private static string FormatNullable(double? value, string format) =>
+        value.HasValue ? value.Value.ToString(format) : "—";
+
+    private static string FormatNullableDelta(double? candidate, double? baseline, string suffix)
+    {
+        if (!candidate.HasValue || !baseline.HasValue) return "—";
+        var delta = candidate.Value - baseline.Value;
+        var sign = delta > 0 ? "+" : "";
+        return $"{sign}{delta:F1}{suffix}";
+    }
+
+    private static string FormatBool(bool? value) =>
+        value switch { true => "✅ Yes", false => "❌ No", null => "—" };
+
+    private static RenderFragment Verdict(double candidate, double baseline, bool higherIsBetter)
+    {
+        const double tolerance = 0.05; // 5%
+        var ratio = baseline != 0 ? (candidate - baseline) / Math.Abs(baseline) : 0;
+
+        return ratio switch
+        {
+            _ when Math.Abs(ratio) <= tolerance => ChipFragment("➖ Unchanged", Color.Default),
+            > 0 when higherIsBetter => ChipFragment("✅ Improved", Color.Success),
+            > 0 => ChipFragment("⚠️ Regressed", Color.Error),
+            < 0 when higherIsBetter => ChipFragment("⚠️ Regressed", Color.Error),
+            _ => ChipFragment("✅ Improved", Color.Success)
+        };
+    }
+
+    private static RenderFragment NullableVerdict(double? candidate, double? baseline, bool higherIsBetter)
+    {
+        if (!candidate.HasValue || !baseline.HasValue)
+            return ChipFragment("—", Color.Default);
+        return Verdict(candidate.Value, baseline.Value, higherIsBetter);
+    }
+
+    private static RenderFragment AssertionVerdict(bool? candidate, bool? baseline)
+    {
+        if (!candidate.HasValue || !baseline.HasValue) return ChipFragment("—", Color.Default);
+        if (candidate == baseline) return ChipFragment("➖ Unchanged", Color.Default);
+        return candidate.Value
+            ? ChipFragment("✅ Improved", Color.Success)
+            : ChipFragment("⚠️ Regressed", Color.Error);
+    }
+
+    private static RenderFragment ChipFragment(string text, Color color) =>
+        builder =>
+        {
+            builder.OpenComponent<MudChip<string>>(0);
+            builder.AddAttribute(1, "Size", Size.Small);
+            builder.AddAttribute(2, "Color", color);
+            builder.AddAttribute(3, "ChildContent", (RenderFragment)(b => b.AddContent(0, text)));
+            builder.CloseComponent();
+        };
+
+    private static string RenderMarkdown(string markdown)
+    {
+        return Markdig.Markdown.ToHtml(markdown);
+    }
+}
+

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="NSubstitute" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Thunderbolt.Engine\Thunderbolt.Engine.csproj" />
+    <ProjectReference Include="..\..\src\Thunderbolt.Core\Thunderbolt.Core.csproj" />
+    <ProjectReference Include="..\..\src\Thunderbolt.Scenarios\Thunderbolt.Scenarios.csproj" />
+  </ItemGroup>
+
+</Project>

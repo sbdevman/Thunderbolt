@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <UserSecretsId>dotnet-Thunderbolt.Worker-4cb34b9f-fbb2-4d17-9e85-d8ee44098aa8</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Serilog.AspNetCore" />
+    <PackageReference Include="Serilog.Sinks.Console" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Thunderbolt.Core\Thunderbolt.Core.csproj" />
+    <ProjectReference Include="..\Thunderbolt.Engine\Thunderbolt.Engine.csproj" />
+    <ProjectReference Include="..\Thunderbolt.Persistence\Thunderbolt.Persistence.csproj" />
+    <ProjectReference Include="..\Thunderbolt.Metrics\Thunderbolt.Metrics.csproj" />
+    <ProjectReference Include="..\Thunderbolt.Streaming\Thunderbolt.Streaming.csproj" />
+    <ProjectReference Include="..\Thunderbolt.Plugins\Thunderbolt.Plugins.csproj" />
+    <ProjectReference Include="..\Thunderbolt.Scenarios\Thunderbolt.Scenarios.csproj" />
+    <ProjectReference Include="..\Thunderbolt.Protocols\Thunderbolt.Protocols.Http\Thunderbolt.Protocols.Http.csproj" />
+  </ItemGroup>
+</Project>

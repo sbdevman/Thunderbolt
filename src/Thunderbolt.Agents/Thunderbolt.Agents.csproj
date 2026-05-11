@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- SK Agents APIs are experimental; CA1822 suppressed because SK plugin discovery requires instance methods -->
+    <NoWarn>$(NoWarn);SKEXP0110;SKEXP0001;CA1822</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.SemanticKernel" />
+    <PackageReference Include="Microsoft.SemanticKernel.Agents.Core" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Thunderbolt.Core\Thunderbolt.Core.csproj" />
+    <ProjectReference Include="..\Thunderbolt.Scenarios\Thunderbolt.Scenarios.csproj" />
+    <ProjectReference Include="..\Thunderbolt.Metrics\Thunderbolt.Metrics.csproj" />
+    <ProjectReference Include="..\Thunderbolt.Persistence\Thunderbolt.Persistence.csproj" />
+  </ItemGroup>
+
+</Project>

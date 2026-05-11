@@ -1,0 +1,1534 @@
+@page "/tests/{TestId}"
+@rendermode InteractiveServer
+@inject ThunderboltApiClient Api
+@inject SignalRService SignalR
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+@implements IAsyncDisposable
+
+<PageTitle>Thunderbolt - Test Details</PageTitle>
+
+@if (_test is null)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+}
+else
+{
+    @* ─── Connection banner ──────────────────────────────── *@
+    @if (_connectionState is "Reconnecting" or "Disconnected" && IsActiveTest)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
+            @(_connectionState == "Reconnecting"
+                ? "Reconnecting to live feed…"
+                : "Live feed disconnected — data may be stale")
+        </MudAlert>
+    }
+
+    @* ─── Header ─────────────────────────────────────────── *@
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
+        <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Href="/tests" />
+        <MudText Typo="Typo.h4">@_test.TestName</MudText>
+        <MudSpacer />
+        @if (IsActiveTest)
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">
+                <MudIcon Icon="@Icons.Material.Filled.FiberManualRecord" Size="Size.Small" Color="Color.Success" Class="mr-1" />
+                LIVE
+            </MudChip>
+        }
+        <MudChip T="string" Color="@GetStatusColor(_status)" Size="Size.Medium">
+            @_status
+        </MudChip>
+        @if (_status is "Running" or "Initializing")
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Error"
+                       StartIcon="@Icons.Material.Filled.Stop"
+                       OnClick="StopTest">STOP</MudButton>
+        }
+        @if (_status is "Completed")
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.CompareArrows"
+                       OnClick="@(() => Navigation.NavigateTo($"/tests/compare?baseline={TestId}"))">
+                Compare with…
+            </MudButton>
+        }
+    </MudStack>
+
+    @* ═══════════════════════════════════════════════════════ *@
+    @* ─── HEADER ROW: Key gauges (Grafana-style)  ───────── *@
+    @* ═══════════════════════════════════════════════════════ *@
+    <MudGrid Spacing="3">
+        @* Active Threads / VUs *@
+        <MudItem xs="6" sm="4" md="2">
+            <MudPaper Class="pa-4 d-flex flex-column align-center" Elevation="2" Style="min-height:120px">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Active Threads</MudText>
+                <MudText Typo="Typo.h3" Color="Color.Success" Class="mt-2">@_activeVUs</MudText>
+            </MudPaper>
+        </MudItem>
+        @* Success Rate % *@
+        <MudItem xs="6" sm="4" md="2">
+            <MudPaper Class="pa-4 d-flex flex-column align-center" Elevation="2" Style="min-height:120px">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Success Rate %</MudText>
+                <MudText Typo="Typo.h3" Color="@(SuccessRate >= 99 ? Color.Success : SuccessRate >= 95 ? Color.Warning : Color.Error)" Class="mt-2">
+                    @SuccessRate.ToString("F2")%
+                </MudText>
+            </MudPaper>
+        </MudItem>
+        @* Error Rate % *@
+        <MudItem xs="6" sm="4" md="2">
+            <MudPaper Class="pa-4 d-flex flex-column align-center" Elevation="2" Style="min-height:120px">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Error Rate %</MudText>
+                <MudText Typo="Typo.h3" Color="Color.Error" Class="mt-2">
+                    @_errorRate.ToString("F2")%
+                </MudText>
+            </MudPaper>
+        </MudItem>
+        @* Max Response Time *@
+        <MudItem xs="6" sm="4" md="2">
+            <MudPaper Class="pa-4 d-flex flex-column align-center" Elevation="2" Style="min-height:120px">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Max Response Time</MudText>
+                <MudText Typo="Typo.h3" Class="mt-2">
+                    @FormatDuration(_maxMs)
+                </MudText>
+            </MudPaper>
+        </MudItem>
+        @* Min Response Time *@
+        <MudItem xs="6" sm="4" md="2">
+            <MudPaper Class="pa-4 d-flex flex-column align-center" Elevation="2" Style="min-height:120px">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Min Response Time</MudText>
+                <MudText Typo="Typo.h3" Class="mt-2">
+                    @FormatDuration(_minMs)
+                </MudText>
+            </MudPaper>
+        </MudItem>
+        @* Elapsed *@
+        <MudItem xs="6" sm="4" md="2">
+            <MudPaper Class="pa-4 d-flex flex-column align-center" Elevation="2" Style="min-height:120px">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Elapsed</MudText>
+                <MudText Typo="Typo.h3" Class="mt-2">
+                    @(_elapsed.HasValue
+                        ? TimeSpan.FromSeconds(_elapsed.Value).ToString(@"hh\:mm\:ss")
+                        : "—")
+                </MudText>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    @* ═══════════════════════════════════════════════════════ *@
+    @* ─── SUMMARY ROW: Big number cards  ────────────────── *@
+    @* ═══════════════════════════════════════════════════════ *@
+    <MudText Typo="Typo.h6" Class="mt-6 mb-2">
+        <MudIcon Icon="@Icons.Material.Filled.Dashboard" Class="mr-1" Size="Size.Small" />
+        Summary
+    </MudText>
+    <MudGrid Spacing="3">
+        @* Total Requests *@
+        <MudItem xs="6" sm="4" md="2">
+            <MudPaper Class="pa-4" Elevation="2" Style="min-height:130px">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Total Requests</MudText>
+                <MudText Typo="Typo.h3" Color="Color.Primary" Style="word-break:break-all">
+                    @_totalRequests.ToString("N0")
+                </MudText>
+                @if (_requestsHistory.Count >= 4)
+                {
+                    <MudChart ChartType="ChartType.Line" ChartSeries="@_requestsSparkSeries"
+                              XAxisLabels="@_sparkLabels" Width="100%" Height="40px"
+                              ChartOptions="@_sparkOptions" />
+                }
+            </MudPaper>
+        </MudItem>
+        @* Success Requests *@
+        <MudItem xs="6" sm="4" md="2">
+            <MudPaper Class="pa-4" Elevation="2" Style="min-height:130px">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Success Requests</MudText>
+                <MudText Typo="Typo.h3" Color="Color.Success" Style="word-break:break-all">
+                    @SuccessRequests.ToString("N0")
+                </MudText>
+            </MudPaper>
+        </MudItem>
+        @* Failed Requests *@
+        <MudItem xs="6" sm="4" md="2">
+            <MudPaper Class="pa-4" Elevation="2" Style="min-height:130px">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Failed Requests</MudText>
+                <MudText Typo="Typo.h3" Color="Color.Error" Style="word-break:break-all">
+                    @_totalErrors.ToString("N0")
+                </MudText>
+                @if (_totalErrors > 0 && _errorsHistory.Count >= 4)
+                {
+                    <MudChart ChartType="ChartType.Line" ChartSeries="@_errorsSparkSeries"
+                              XAxisLabels="@_sparkLabels" Width="100%" Height="40px"
+                              ChartOptions="@_errorSparkOptions" />
+                }
+            </MudPaper>
+        </MudItem>
+        @* Workers *@
+        <MudItem xs="6" sm="4" md="2">
+            <MudPaper Class="pa-4" Elevation="2" Style="min-height:130px">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Workers</MudText>
+                <MudText Typo="Typo.h3" Color="Color.Info">@_activeWorkers</MudText>
+            </MudPaper>
+        </MudItem>
+        @* Avg Response Time *@
+        <MudItem xs="6" sm="4" md="2">
+            <MudPaper Class="pa-4" Elevation="2" Style="min-height:130px">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Avg Response Time</MudText>
+                <MudText Typo="Typo.h3">@FormatDuration(_avgMs)</MudText>
+            </MudPaper>
+        </MudItem>
+        @* Total Throughput *@
+        <MudItem xs="6" sm="4" md="2">
+            <MudPaper Class="pa-4" Elevation="2" Style="min-height:130px">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Total Throughput</MudText>
+                <MudText Typo="Typo.h3" Color="Color.Tertiary">
+                    @FormatThroughput(_rps)
+                </MudText>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    @* ═══════════════════════════════════════════════════════ *@
+    @* ─── LATENCY PERCENTILES ROW  ──────────────────────── *@
+    @* ═══════════════════════════════════════════════════════ *@
+    <MudText Typo="Typo.h6" Class="mt-6 mb-2">
+        <MudIcon Icon="@Icons.Material.Filled.Speed" Class="mr-1" Size="Size.Small" />
+        Response Time Percentiles
+    </MudText>
+    <MudGrid Spacing="3">
+        <MudItem xs="6" sm="3" md="2">
+            <MudPaper Class="pa-3 d-flex flex-column align-center" Elevation="2">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">P50</MudText>
+                <MudText Typo="Typo.h5">@FormatDuration(_p50Ms)</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="6" sm="3" md="2">
+            <MudPaper Class="pa-3 d-flex flex-column align-center" Elevation="2">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">P75</MudText>
+                <MudText Typo="Typo.h5">@FormatDuration(_p75Ms)</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="6" sm="3" md="2">
+            <MudPaper Class="pa-3 d-flex flex-column align-center" Elevation="2">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">P90</MudText>
+                <MudText Typo="Typo.h5" Color="@(LatencyColor(_p90Ms))">@FormatDuration(_p90Ms)</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="6" sm="3" md="2">
+            <MudPaper Class="pa-3 d-flex flex-column align-center" Elevation="2">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">P95</MudText>
+                <MudText Typo="Typo.h5" Color="@(LatencyColor(_p95Ms))">@FormatDuration(_p95Ms)</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="6" sm="3" md="2">
+            <MudPaper Class="pa-3 d-flex flex-column align-center" Elevation="2">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">P99</MudText>
+                <MudText Typo="Typo.h5" Color="@(LatencyColor(_p99Ms))">@FormatDuration(_p99Ms)</MudText>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    @* ═══════════════════════════════════════════════════════ *@
+    @* ─── CHARTS ROW: Throughput / Errors / Active Threads  *@
+    @* ═══════════════════════════════════════════════════════ *@
+    <MudGrid Spacing="3" Class="mt-4">
+        @* ── Total Throughput over time ── *@
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-4" Elevation="2" Style="min-height:280px">
+                <MudText Typo="Typo.subtitle1" Class="mb-2">
+                    <strong>Total Throughput</strong>
+                </MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">Req/s over time</MudText>
+                @if (_rpsHistory.Count >= 4)
+                {
+                    <MudChart ChartType="ChartType.Line" ChartSeries="@_rpsSeries"
+                              XAxisLabels="@_chartLabels" Width="100%" Height="200px"
+                              ChartOptions="@_rpsChartOptions" />
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary mt-8 text-center">Waiting for data…</MudText>
+                }
+            </MudPaper>
+        </MudItem>
+        @* ── Total Errors over time ── *@
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-4" Elevation="2" Style="min-height:280px">
+                <MudText Typo="Typo.subtitle1" Class="mb-2">
+                    <strong>Total Errors</strong>
+                </MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">Error count over time</MudText>
+                @if (_errorsHistory.Count >= 4)
+                {
+                    <MudChart ChartType="ChartType.Line" ChartSeries="@_errorsSeries"
+                              XAxisLabels="@_chartLabels" Width="100%" Height="200px"
+                              ChartOptions="@_errorChartOptions" />
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary mt-8 text-center">Waiting for data…</MudText>
+                }
+            </MudPaper>
+        </MudItem>
+        @* ── Active Threads over time ── *@
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-4" Elevation="2" Style="min-height:280px">
+                <MudText Typo="Typo.subtitle1" Class="mb-2">
+                    <strong>Active Threads</strong>
+                </MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">Virtual users over time</MudText>
+                @if (_vusHistory.Count >= 4)
+                {
+                    <MudChart ChartType="ChartType.Line" ChartSeries="@_vusSeries"
+                              XAxisLabels="@_chartLabels" Width="100%" Height="200px"
+                              ChartOptions="@_vusChartOptions" />
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary mt-8 text-center">Waiting for data…</MudText>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    @* ═══════════════════════════════════════════════════════ *@
+    @* ─── CHARTS ROW 2: Latency over time + Summary table   *@
+    @* ═══════════════════════════════════════════════════════ *@
+    <MudGrid Spacing="3" Class="mt-4">
+        @* ── Response Time Percentiles over time ── *@
+        <MudItem xs="12" md="8">
+            <MudPaper Class="pa-4" Elevation="2" Style="min-height:320px">
+                <MudText Typo="Typo.subtitle1" Class="mb-2">
+                    <strong>Response Time Over Time</strong>
+                </MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">Percentiles (ms) — P50 / P90 / P95 / P99</MudText>
+                @if (_p50History.Count >= 4)
+                {
+                    <MudChart ChartType="ChartType.Line" ChartSeries="@_latencySeries"
+                              XAxisLabels="@_chartLabels" Width="100%" Height="240px"
+                              ChartOptions="@_latencyChartOptions" />
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary mt-12 text-center">Waiting for data…</MudText>
+                }
+            </MudPaper>
+        </MudItem>
+        @* ── Summary Results Table ── *@
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-4" Elevation="2" Style="min-height:320px">
+                <MudText Typo="Typo.subtitle1" Class="mb-2">
+                    <strong>Summary Results</strong>
+                </MudText>
+                <MudSimpleTable Dense="true" Hover="true" Class="mt-2">
+                    <tbody>
+                        <tr>
+                            <td><strong>Total Requests</strong></td>
+                            <td class="text-right">@_totalRequests.ToString("N0")</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Success</strong></td>
+                            <td class="text-right mud-success-text">@SuccessRequests.ToString("N0")</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Failed</strong></td>
+                            <td class="text-right mud-error-text">@_totalErrors.ToString("N0")</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Error %</strong></td>
+                            <td class="text-right">@_errorRate.ToString("F2")%</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Throughput</strong></td>
+                            <td class="text-right">@FormatThroughput(_rps)</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Avg (ms)</strong></td>
+                            <td class="text-right">@_avgMs.ToString("F1")</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Min (ms)</strong></td>
+                            <td class="text-right">@_minMs.ToString("F1")</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Max (ms)</strong></td>
+                            <td class="text-right">@_maxMs.ToString("F1")</td>
+                        </tr>
+                        <tr>
+                            <td><strong>P50 (ms)</strong></td>
+                            <td class="text-right">@_p50Ms.ToString("F1")</td>
+                        </tr>
+                        <tr>
+                            <td><strong>P90 (ms)</strong></td>
+                            <td class="text-right">@_p90Ms.ToString("F1")</td>
+                        </tr>
+                        <tr>
+                            <td><strong>P95 (ms)</strong></td>
+                            <td class="text-right">@_p95Ms.ToString("F1")</td>
+                        </tr>
+                        <tr>
+                            <td><strong>P99 (ms)</strong></td>
+                            <td class="text-right">@_p99Ms.ToString("F1")</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Bytes Sent</strong></td>
+                            <td class="text-right">@FormatBytes(_bytesSent)</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Bytes Received</strong></td>
+                            <td class="text-right">@FormatBytes(_bytesReceived)</td>
+                        </tr>
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    @* ═══════════════════════════════════════════════════════ *@
+    @* ─── DATA TRANSFER SUMMARY  ────────────────────────── *@
+    @* ═══════════════════════════════════════════════════════ *@
+    <MudText Typo="Typo.h6" Class="mt-6 mb-2">
+        <MudIcon Icon="@Icons.Material.Filled.SwapVert" Class="mr-1" Size="Size.Small" />
+        Data Transfer
+    </MudText>
+    <MudGrid Spacing="3">
+        <MudItem xs="6" sm="4" md="3">
+            <MudPaper Class="pa-4 d-flex flex-column align-center" Elevation="2" Style="min-height:100px">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Bytes Sent</MudText>
+                <MudText Typo="Typo.h4" Color="Color.Info" Class="mt-2">@FormatBytes(_bytesSent)</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="6" sm="4" md="3">
+            <MudPaper Class="pa-4 d-flex flex-column align-center" Elevation="2" Style="min-height:100px">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Bytes Received</MudText>
+                <MudText Typo="Typo.h4" Color="Color.Tertiary" Class="mt-2">@FormatBytes(_bytesReceived)</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="6" sm="4" md="3">
+            <MudPaper Class="pa-4 d-flex flex-column align-center" Elevation="2" Style="min-height:100px">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Total Transferred</MudText>
+                <MudText Typo="Typo.h4" Color="Color.Primary" Class="mt-2">@FormatBytes(_bytesSent + _bytesReceived)</MudText>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    @* ═══════════════════════════════════════════════════════ *@
+    @* ─── CHARTS ROW 3: Avg/Min/Max Response Time           *@
+    @* ═══════════════════════════════════════════════════════ *@
+    <MudGrid Spacing="3" Class="mt-4">
+        @* ── Avg / Min / Max Response Time over time ── *@
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4" Elevation="2" Style="min-height:280px">
+                <MudText Typo="Typo.subtitle1" Class="mb-2">
+                    <strong>Avg / Min / Max Response Time</strong>
+                </MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">Response time (ms) over time</MudText>
+                @if (_avgMsHistory.Count >= 4)
+                {
+                    <MudChart ChartType="ChartType.Line" ChartSeries="@_avgMinMaxSeries"
+                              XAxisLabels="@_chartLabels" Width="100%" Height="200px"
+                              ChartOptions="@_latencyChartOptions" />
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary mt-8 text-center">Waiting for data…</MudText>
+                }
+            </MudPaper>
+        </MudItem>
+        @* ── Error Rate % over time ── *@
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4" Elevation="2" Style="min-height:280px">
+                <MudText Typo="Typo.subtitle1" Class="mb-2">
+                    <strong>Error Rate % Over Time</strong>
+                </MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">Percentage of failed requests</MudText>
+                @if (_errorRateHistory.Count >= 4)
+                {
+                    <MudChart ChartType="ChartType.Line" ChartSeries="@_errorRateSeries"
+                              XAxisLabels="@_chartLabels" Width="100%" Height="200px"
+                              ChartOptions="@_percentChartOptions" />
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary mt-8 text-center">Waiting for data…</MudText>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    @* ═══════════════════════════════════════════════════════ *@
+    @* ─── CHARTS ROW 4: Data Transfer over time             *@
+    @* ═══════════════════════════════════════════════════════ *@
+    <MudGrid Spacing="3" Class="mt-4">
+        @* ── Data Transfer over time ── *@
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4" Elevation="2" Style="min-height:280px">
+                <MudText Typo="Typo.subtitle1" Class="mb-2">
+                    <strong>Data Transfer Over Time</strong>
+                </MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">Bytes sent / received per interval</MudText>
+                @if (_bytesSentHistory.Count >= 4)
+                {
+                    <MudChart ChartType="ChartType.Line" ChartSeries="@_dataTransferSeries"
+                              XAxisLabels="@_chartLabels" Width="100%" Height="200px"
+                              ChartOptions="@_rpsChartOptions" />
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary mt-8 text-center">Waiting for data…</MudText>
+                }
+            </MudPaper>
+        </MudItem>
+        @* ── Success Rate % over time ── *@
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4" Elevation="2" Style="min-height:280px">
+                <MudText Typo="Typo.subtitle1" Class="mb-2">
+                    <strong>Success Rate % Over Time</strong>
+                </MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">Percentage of successful requests</MudText>
+                @if (_successRateHistory.Count >= 4)
+                {
+                    <MudChart ChartType="ChartType.Line" ChartSeries="@_successRateSeries"
+                              XAxisLabels="@_chartLabels" Width="100%" Height="200px"
+                              ChartOptions="@_successPercentChartOptions" />
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary mt-8 text-center">Waiting for data…</MudText>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    @* ═══════════════════════════════════════════════════════ *@
+    @* ─── WORKER HEALTH TABLE  ──────────────────────────── *@
+    @* ═══════════════════════════════════════════════════════ *@
+    @if (_workers.Count > 0)
+    {
+        <MudPaper Class="pa-4 mt-4" Elevation="2">
+            <MudText Typo="Typo.h6" Class="mb-2">
+                <MudIcon Icon="@Icons.Material.Filled.Dns" Class="mr-1" Size="Size.Small" />
+                Worker Health
+            </MudText>
+            <MudTable Items="@_workers.Values.ToList()" Dense="true" Hover="true" Elevation="0">
+                <HeaderContent>
+                    <MudTh>Worker</MudTh>
+                    <MudTh>Node</MudTh>
+                    <MudTh>Status</MudTh>
+                    <MudTh>Active VUs</MudTh>
+                    <MudTh>CPU %</MudTh>
+                    <MudTh>Memory (MB)</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Worker">
+                        <MudText Style="font-family:monospace; font-size:0.85rem;">
+                            @context.WorkerId[..Math.Min(12, context.WorkerId.Length)]…
+                        </MudText>
+                    </MudTd>
+                    <MudTd DataLabel="Node">@context.NodeAddress</MudTd>
+                    <MudTd DataLabel="Status">
+                        <MudChip T="string" Size="Size.Small"
+                                 Color="@(context.Status == "Online" ? Color.Success : Color.Error)">
+                            @context.Status
+                        </MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Active VUs">@context.ActiveVirtualUsers</MudTd>
+                    <MudTd DataLabel="CPU %">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                            <MudProgressLinear Color="@(context.CpuPercent > 80 ? Color.Error : Color.Primary)"
+                                               Value="@context.CpuPercent" Style="width:80px" Class="my-0" />
+                            <MudText Typo="Typo.caption">@context.CpuPercent.ToString("F1")%</MudText>
+                        </MudStack>
+                    </MudTd>
+                    <MudTd DataLabel="Memory">@context.MemoryMb.ToString("N0")</MudTd>
+                </RowTemplate>
+            </MudTable>
+        </MudPaper>
+    }
+
+    @* ═══════════════════════════════════════════════════════ *@
+    @* ─── TEST INFORMATION (collapsible) ─────────────────── *@
+    @* ═══════════════════════════════════════════════════════ *@
+    <MudExpansionPanels Class="mt-4" Elevation="2">
+        <MudExpansionPanel Text="Test Information" @bind-Expanded="_testInfoExpanded">
+            <MudSimpleTable Dense="true" Hover="true">
+                <tbody>
+                    <tr><td><strong>Test ID</strong></td><td>@_test.TestId</td></tr>
+                    <tr><td><strong>Scenario ID</strong></td><td>@_test.ScenarioId</td></tr>
+                    <tr><td><strong>Description</strong></td><td>@(_test.Description ?? "—")</td></tr>
+                    <tr><td><strong>Created</strong></td><td>@_test.CreatedAt.LocalDateTime.ToString("F")</td></tr>
+                    @if (_test.StartedAt.HasValue)
+                    {
+                        <tr><td><strong>Started</strong></td><td>@_test.StartedAt.Value.LocalDateTime.ToString("F")</td></tr>
+                    }
+                    @if (_test.CompletedAt.HasValue)
+                    {
+                        <tr><td><strong>Completed</strong></td><td>@_test.CompletedAt.Value.LocalDateTime.ToString("F")</td></tr>
+                    }
+                    @if (_test.DurationSeconds.HasValue)
+                    {
+                        <tr><td><strong>Duration</strong></td><td>@TimeSpan.FromSeconds(_test.DurationSeconds.Value).ToString(@"hh\:mm\:ss\.fff")</td></tr>
+                    }
+                    @if (_failureReason is not null)
+                    {
+                        <tr><td><strong>Failure Reason</strong></td><td class="mud-error-text">@_failureReason</td></tr>
+                    }
+                    @if (_test.AssertionsPassed.HasValue)
+                    {
+                        <tr>
+                            <td><strong>Assertions</strong></td>
+                            <td>
+                                <MudChip T="string" Size="Size.Small"
+                                         Color="@(_test.AssertionsPassed.Value ? Color.Success : Color.Error)">
+                                    @(_test.AssertionsPassed.Value ? "Passed" : "Failed")
+                                </MudChip>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        </MudExpansionPanel>
+    </MudExpansionPanels>
+}
+
+@code {
+    [Parameter] public string TestId { get; set; } = default!;
+
+    private LoadTestDto? _test;
+
+    // ─── Live values — fed by SignalR ───────────────────────
+    private string _status = "Created";
+    private int _activeWorkers;
+    private int _activeVUs;
+    private long _totalRequests;
+    private long _totalErrors;
+    private double _rps;
+    private double? _elapsed;
+    private string? _failureReason;
+    private string _connectionState = "Disconnected";
+
+    // ─── Latency metrics (from expanded hub message) ────────
+    private double _avgMs;
+    private double _minMs;
+    private double _maxMs;
+    private double _p50Ms;
+    private double _p75Ms;
+    private double _p90Ms;
+    private double _p95Ms;
+    private double _p99Ms;
+    private double _errorRate;
+
+    // ─── Data transfer metrics ──────────────────────────────
+    private long _bytesSent;
+    private long _bytesReceived;
+
+    // ─── Workers (from worker feed) ─────────────────────────
+    private readonly Dictionary<string, WorkerStatusHubMessage> _workers = new();
+    private bool _testInfoExpanded;
+
+    // ─── Polling fallback timer ─────────────────────────────
+    private PeriodicTimer? _pollTimer;
+    private CancellationTokenSource? _pollCts;
+
+    // ─── SignalR dedup: skip polls when SignalR is delivering ─
+    private DateTimeOffset _lastSignalRUpdate = DateTimeOffset.MinValue;
+
+    // ─── Time-series ring buffers (last 60 data points) ─────
+    private const int MaxDataPoints = 60;
+    private readonly List<double> _rpsHistory = new();
+    private readonly List<double> _errorsHistory = new();
+    private readonly List<double> _vusHistory = new();
+    private readonly List<double> _p50History = new();
+    private readonly List<double> _p90History = new();
+    private readonly List<double> _p95History = new();
+    private readonly List<double> _p99History = new();
+    private readonly List<double> _requestsHistory = new();
+    private readonly List<double> _avgMsHistory = new();
+    private readonly List<double> _minMsHistory = new();
+    private readonly List<double> _maxMsHistory = new();
+    private readonly List<double> _errorRateHistory = new();
+    private readonly List<double> _successRateHistory = new();
+    private readonly List<double> _bytesSentHistory = new();
+    private readonly List<double> _bytesReceivedHistory = new();
+
+    // ─── Chart series (rebuilt on each update) ──────────────
+    private List<ChartSeries> _rpsSeries = new();
+    private List<ChartSeries> _errorsSeries = new();
+    private List<ChartSeries> _vusSeries = new();
+    private List<ChartSeries> _latencySeries = new();
+    private List<ChartSeries> _requestsSparkSeries = new();
+    private List<ChartSeries> _errorsSparkSeries = new();
+    private List<ChartSeries> _avgMinMaxSeries = new();
+    private List<ChartSeries> _errorRateSeries = new();
+    private List<ChartSeries> _successRateSeries = new();
+    private List<ChartSeries> _dataTransferSeries = new();
+    private string[] _chartLabels = Array.Empty<string>();
+    private string[] _sparkLabels = Array.Empty<string>();
+
+    // ─── Chart options ──────────────────────────────────────
+    private readonly ChartOptions _rpsChartOptions = new()
+    {
+        LineStrokeWidth = 2.5,
+        YAxisLines = true,
+        YAxisTicks = 5,
+        MaxNumYAxisTicks = 5,
+        InterpolationOption = InterpolationOption.Straight,
+    };
+    private readonly ChartOptions _errorChartOptions = new()
+    {
+        LineStrokeWidth = 2,
+        YAxisLines = true,
+        YAxisTicks = 5,
+        MaxNumYAxisTicks = 5,
+        InterpolationOption = InterpolationOption.Straight,
+        ChartPalette = new[] { "#E53935", "transparent", "transparent" },
+    };
+    private readonly ChartOptions _vusChartOptions = new()
+    {
+        LineStrokeWidth = 2.5,
+        YAxisLines = true,
+        YAxisTicks = 5,
+        MaxNumYAxisTicks = 5,
+        InterpolationOption = InterpolationOption.Straight,
+        ChartPalette = new[] { "#2979FF", "transparent" },
+    };
+    private readonly ChartOptions _latencyChartOptions = new()
+    {
+        LineStrokeWidth = 2,
+        YAxisLines = true,
+        YAxisTicks = 5,
+        MaxNumYAxisTicks = 5,
+        InterpolationOption = InterpolationOption.Straight,
+    };
+    private readonly ChartOptions _sparkOptions = new()
+    {
+        LineStrokeWidth = 1.5,
+        YAxisLines = false,
+        XAxisLines = false,
+        InterpolationOption = InterpolationOption.Straight,
+    };
+    private readonly ChartOptions _errorSparkOptions = new()
+    {
+        LineStrokeWidth = 1.5,
+        YAxisLines = false,
+        XAxisLines = false,
+        InterpolationOption = InterpolationOption.Straight,
+        ChartPalette = new[] { "#E53935" },
+    };
+    private readonly ChartOptions _percentChartOptions = new()
+    {
+        LineStrokeWidth = 2.5,
+        YAxisLines = true,
+        YAxisTicks = 5,
+        MaxNumYAxisTicks = 5,
+        InterpolationOption = InterpolationOption.Straight,
+        ChartPalette = new[] { "#E53935", "transparent", "transparent" },
+    };
+    private readonly ChartOptions _successPercentChartOptions = new()
+    {
+        LineStrokeWidth = 2.5,
+        YAxisLines = true,
+        YAxisTicks = 5,
+        MaxNumYAxisTicks = 5,
+        InterpolationOption = InterpolationOption.Straight,
+        ChartPalette = new[] { "#43A047", "transparent", "transparent" },
+    };
+
+    // ─── Computed properties ────────────────────────────────
+    private bool IsActiveTest => _status is "Created" or "Initializing" or "Running" or "Stopping";
+    private long SuccessRequests => _totalRequests - _totalErrors;
+    private double SuccessRate => _totalRequests > 0
+        ? (double)SuccessRequests / _totalRequests * 100.0
+        : 100.0;
+
+    // ─── Lifecycle ──────────────────────────────────────────
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadTest();
+
+        if (_test is null) return;
+
+        // Seed live values from the initial HTTP load
+        _status = _test.Status;
+        _activeWorkers = _test.WorkerCount;
+        _activeVUs = _test.TargetVirtualUsers;
+        _totalRequests = _test.TotalRequests;
+        _totalErrors = _test.TotalErrors;
+        _failureReason = _test.FailureReason;
+        _errorRate = _totalRequests > 0 ? (double)_totalErrors / _totalRequests * 100.0 : 0;
+
+        // Seed metrics from persisted final snapshot (Marten) so they show immediately
+        if (_test.AvgMs > 0) _avgMs = _test.AvgMs;
+        if (_test.MinMs > 0) _minMs = _test.MinMs;
+        if (_test.MaxMs > 0) _maxMs = _test.MaxMs;
+        if (_test.P50Ms > 0) _p50Ms = _test.P50Ms;
+        if (_test.P75Ms > 0) _p75Ms = _test.P75Ms;
+        if (_test.P90Ms > 0) _p90Ms = _test.P90Ms;
+        if (_test.P95Ms > 0) _p95Ms = _test.P95Ms;
+        if (_test.P99Ms > 0) _p99Ms = _test.P99Ms;
+        if (_test.RequestsPerSecond > 0) _rps = _test.RequestsPerSecond;
+        if (_test.BytesSent > 0) _bytesSent = _test.BytesSent;
+        if (_test.BytesReceived > 0) _bytesReceived = _test.BytesReceived;
+
+        // Seed elapsed from the persisted duration (critical for past tests)
+        if (_test.DurationSeconds.HasValue)
+            _elapsed = _test.DurationSeconds;
+        else if (_test.StartedAt.HasValue && _test.CompletedAt.HasValue)
+            _elapsed = (_test.CompletedAt.Value - _test.StartedAt.Value).TotalSeconds;
+        else if (_test.StartedAt.HasValue)
+            _elapsed = (DateTimeOffset.UtcNow - _test.StartedAt.Value).TotalSeconds;
+        else if (_test.CompletedAt.HasValue)
+            _elapsed = (_test.CompletedAt.Value - _test.CreatedAt).TotalSeconds;
+
+        if (IsActiveTest)
+        {
+            // ── Active test: fetch live status + latest metrics in parallel ──
+            var liveTask = SeedFromLiveStatusAsync();
+            var metricsTask = SeedFromLatestMetricsAsync();
+            await Task.WhenAll(liveTask, metricsTask);
+        }
+        else
+        {
+            // ── Past test (Completed / Cancelled / Failed): load historical metrics ──
+            // SeedFromLiveStatusAsync would timeout — the coordinator no longer tracks this test.
+            // SeedFromLatestMetricsAsync uses -1m range — too short for old tests.
+            await LoadHistoricalMetricsAsync();
+        }
+
+        // Seed initial data point into ring buffers so charts render immediately
+        SeedRingBuffers();
+
+        // Subscribe to SignalR for live updates
+        SignalR.OnTestProgress += HandleTestProgress;
+        SignalR.OnWorkerStatus += HandleWorkerStatus;
+        SignalR.OnConnectionStateChanged += HandleConnectionStateChanged;
+        _connectionState = SignalR.State.ToString();
+
+        try
+        {
+            await SignalR.JoinTestGroupAsync(TestId);
+            await SignalR.JoinWorkerFeedAsync();
+            _connectionState = SignalR.State.ToString();
+        }
+        catch
+        {
+            // Fall back gracefully if SignalR is unavailable
+        }
+
+        // Initialize chart data
+        RebuildCharts();
+
+        // Start polling timer as a fallback for live updates (every 2s)
+        if (IsActiveTest)
+        {
+            StartPollingTimer();
+        }
+    }
+
+    /// <summary>Fetch live status from coordinator to seed latency + throughput data.</summary>
+    private async Task SeedFromLiveStatusAsync()
+    {
+        try
+        {
+            var live = await Api.GetTestLiveStatusAsync(TestId);
+            if (live is null) return;
+
+            _status = live.Status;
+            _activeWorkers = live.ActiveWorkers;
+            if (live.ActiveVirtualUsers > 0) _activeVUs = live.ActiveVirtualUsers;
+            if (live.TotalRequests > 0) _totalRequests = Math.Max(_totalRequests, live.TotalRequests);
+            if (live.TotalErrors > 0) _totalErrors = Math.Max(_totalErrors, live.TotalErrors);
+            if ((live.RequestsPerSecond ?? 0) > 0) _rps = live.RequestsPerSecond ?? 0;
+            _elapsed = live.Elapsed;
+            if (live.AvgMs > 0) _avgMs = live.AvgMs;
+            if (live.MinMs > 0) _minMs = live.MinMs;
+            if (live.MaxMs > 0) _maxMs = live.MaxMs;
+            if (live.P50Ms > 0) _p50Ms = live.P50Ms;
+            if (live.P75Ms > 0) _p75Ms = live.P75Ms;
+            if (live.P90Ms > 0) _p90Ms = live.P90Ms;
+            if (live.P95Ms > 0) _p95Ms = live.P95Ms;
+            if (live.P99Ms > 0) _p99Ms = live.P99Ms;
+            if (live.ErrorRate > 0) _errorRate = live.ErrorRate;
+        }
+        catch
+        {
+            // Non-critical — will be populated by SignalR or polling
+        }
+    }
+
+    /// <summary>Fetch latest metrics bucket from InfluxDB for richer initial data.</summary>
+    private async Task SeedFromLatestMetricsAsync()
+    {
+        try
+        {
+            var bucket = await Api.GetLatestMetricsBucketAsync(TestId);
+            if (bucket is null) return;
+
+            // Only overwrite if we got meaningful data (non-zero)
+            if (bucket.AvgMs > 0) _avgMs = bucket.AvgMs;
+            if (bucket.MinMs > 0) _minMs = bucket.MinMs;
+            if (bucket.MaxMs > 0) _maxMs = bucket.MaxMs;
+            if (bucket.P50Ms > 0) _p50Ms = bucket.P50Ms;
+            if (bucket.P75Ms > 0) _p75Ms = bucket.P75Ms;
+            if (bucket.P90Ms > 0) _p90Ms = bucket.P90Ms;
+            if (bucket.P95Ms > 0) _p95Ms = bucket.P95Ms;
+            if (bucket.P99Ms > 0) _p99Ms = bucket.P99Ms;
+            if (bucket.RequestsPerSecond > 0) _rps = bucket.RequestsPerSecond;
+            if (bucket.ActiveVirtualUsers > 0) _activeVUs = bucket.ActiveVirtualUsers;
+            if (bucket.BytesSent > 0) _bytesSent = Math.Max(_bytesSent, bucket.BytesSent);
+            if (bucket.BytesReceived > 0) _bytesReceived = Math.Max(_bytesReceived, bucket.BytesReceived);
+        }
+        catch
+        {
+            // Non-critical — will be populated by SignalR or polling
+        }
+    }
+
+    /// <summary>Push the current snapshot into ring buffers so charts show immediately.</summary>
+    private void SeedRingBuffers()
+    {
+        if (_rps > 0 || _totalRequests > 0 || _activeVUs > 0)
+        {
+            AppendToRing(_rpsHistory, _rps);
+            AppendToRing(_errorsHistory, _totalErrors);
+            AppendToRing(_vusHistory, _activeVUs);
+            AppendToRing(_p50History, _p50Ms);
+            AppendToRing(_p90History, _p90Ms);
+            AppendToRing(_p95History, _p95Ms);
+            AppendToRing(_p99History, _p99Ms);
+            AppendToRing(_requestsHistory, _totalRequests);
+            AppendToRing(_avgMsHistory, _avgMs);
+            AppendToRing(_minMsHistory, _minMs);
+            AppendToRing(_maxMsHistory, _maxMs);
+            AppendToRing(_errorRateHistory, _errorRate);
+            AppendToRing(_successRateHistory, 100.0 - _errorRate);
+            AppendToRing(_bytesSentHistory, _bytesSent);
+            AppendToRing(_bytesReceivedHistory, _bytesReceived);
+        }
+    }
+
+    /// <summary>
+    /// Load historical metrics for a completed/cancelled/failed test.
+    /// Queries InfluxDB using the test's actual time range and populates
+    /// both summary fields and chart ring buffers.
+    /// Falls back to persisted test summary data if InfluxDB is unavailable.
+    /// </summary>
+    private async Task LoadHistoricalMetricsAsync()
+    {
+        // Determine the time range — use StartedAt if available, else CreatedAt
+        var from = _test?.StartedAt ?? _test?.CreatedAt ?? DateTimeOffset.UtcNow.AddHours(-1);
+        var to = _test?.CompletedAt ?? DateTimeOffset.UtcNow;
+
+        // Add a small buffer to ensure we capture edge data
+        from = from.AddSeconds(-10);
+        to = to.AddSeconds(10);
+
+        // Try loading full time-series data from InfluxDB
+        bool loadedFromInflux = false;
+        try
+        {
+            var buckets = await Api.GetTestMetricsBucketsAsync(TestId, from, to);
+            if (buckets is not null && buckets.Count > 0)
+            {
+                // Populate chart ring buffers from historical time-series data
+                foreach (var b in buckets)
+                {
+                    AppendToRing(_rpsHistory, b.RequestsPerSecond);
+                    AppendToRing(_errorsHistory, b.ErrorCount);
+                    AppendToRing(_vusHistory, b.ActiveVirtualUsers);
+                    AppendToRing(_p50History, b.P50Ms);
+                    AppendToRing(_p90History, b.P90Ms);
+                    AppendToRing(_p95History, b.P95Ms);
+                    AppendToRing(_p99History, b.P99Ms);
+                    AppendToRing(_requestsHistory, b.TotalRequests);
+                    AppendToRing(_avgMsHistory, b.AvgMs);
+                    AppendToRing(_minMsHistory, b.MinMs);
+                    AppendToRing(_maxMsHistory, b.MaxMs);
+                    var bucketErrorRate = b.TotalRequests > 0
+                        ? (double)b.ErrorCount / b.TotalRequests * 100.0
+                        : 0;
+                    AppendToRing(_errorRateHistory, bucketErrorRate);
+                    AppendToRing(_successRateHistory, 100.0 - bucketErrorRate);
+                    AppendToRing(_bytesSentHistory, b.BytesSent);
+                    AppendToRing(_bytesReceivedHistory, b.BytesReceived);
+                }
+
+                // Use the last bucket to populate summary fields
+                var last = buckets[^1];
+                if (last.AvgMs > 0) _avgMs = last.AvgMs;
+                if (last.MinMs > 0) _minMs = last.MinMs;
+                if (last.MaxMs > 0) _maxMs = last.MaxMs;
+                if (last.P50Ms > 0) _p50Ms = last.P50Ms;
+                if (last.P75Ms > 0) _p75Ms = last.P75Ms;
+                if (last.P90Ms > 0) _p90Ms = last.P90Ms;
+                if (last.P95Ms > 0) _p95Ms = last.P95Ms;
+                if (last.P99Ms > 0) _p99Ms = last.P99Ms;
+                if (last.RequestsPerSecond > 0) _rps = last.RequestsPerSecond;
+                if (last.ActiveVirtualUsers > 0) _activeVUs = last.ActiveVirtualUsers;
+
+                // Bytes are cumulative — use max across all buckets
+                _bytesSent = buckets.Max(b => b.BytesSent);
+                _bytesReceived = buckets.Max(b => b.BytesReceived);
+
+                // Use totals from the bucket with the highest request count
+                var maxBucket = buckets.OrderByDescending(b => b.TotalRequests).First();
+                if (maxBucket.TotalRequests > _totalRequests)
+                {
+                    _totalRequests = maxBucket.TotalRequests;
+                    _totalErrors = maxBucket.ErrorCount;
+                    _errorRate = _totalRequests > 0
+                        ? (double)_totalErrors / _totalRequests * 100.0
+                        : 0;
+                }
+
+                // Derive min/max across all buckets for more accurate overall stats
+                var nonZeroBuckets = buckets.Where(b => b.AvgMs > 0).ToList();
+                if (nonZeroBuckets.Count > 0)
+                {
+                    var overallMin = nonZeroBuckets.Where(b => b.MinMs > 0).Select(b => b.MinMs).DefaultIfEmpty(0).Min();
+                    var overallMax = nonZeroBuckets.Select(b => b.MaxMs).DefaultIfEmpty(0).Max();
+                    if (overallMin > 0) _minMs = overallMin;
+                    if (overallMax > 0) _maxMs = overallMax;
+                }
+
+                loadedFromInflux = true;
+            }
+        }
+        catch
+        {
+            // Fall through to fallbacks
+        }
+
+        // If InfluxDB didn't have time-series data, try the latest bucket endpoint
+        if (!loadedFromInflux)
+        {
+            await SeedFromLatestMetricsAsync();
+        }
+
+        // Ensure lifecycle fields are populated from the persisted test data (Marten)
+        // (TotalRequests, TotalErrors, Duration, Workers, VUs, and metrics as fallback)
+        if (_test is not null)
+        {
+            if (_test.TotalRequests > _totalRequests)
+            {
+                _totalRequests = _test.TotalRequests;
+                _totalErrors = _test.TotalErrors;
+                _errorRate = _totalRequests > 0
+                    ? (double)_totalErrors / _totalRequests * 100.0
+                    : 0;
+            }
+
+            if (_test.DurationSeconds.HasValue && !_elapsed.HasValue)
+                _elapsed = _test.DurationSeconds;
+
+            if (_test.WorkerCount > 0 && _activeWorkers == 0)
+                _activeWorkers = _test.WorkerCount;
+
+            if (_test.TargetVirtualUsers > 0 && _activeVUs == 0)
+                _activeVUs = _test.TargetVirtualUsers;
+
+            // Fallback: seed metrics from Marten if InfluxDB didn't provide them
+            if (_test.AvgMs > 0 && _avgMs == 0) _avgMs = _test.AvgMs;
+            if (_test.MinMs > 0 && _minMs == 0) _minMs = _test.MinMs;
+            if (_test.MaxMs > 0 && _maxMs == 0) _maxMs = _test.MaxMs;
+            if (_test.P50Ms > 0 && _p50Ms == 0) _p50Ms = _test.P50Ms;
+            if (_test.P75Ms > 0 && _p75Ms == 0) _p75Ms = _test.P75Ms;
+            if (_test.P90Ms > 0 && _p90Ms == 0) _p90Ms = _test.P90Ms;
+            if (_test.P95Ms > 0 && _p95Ms == 0) _p95Ms = _test.P95Ms;
+            if (_test.P99Ms > 0 && _p99Ms == 0) _p99Ms = _test.P99Ms;
+            if (_test.RequestsPerSecond > 0 && _rps == 0) _rps = _test.RequestsPerSecond;
+            if (_test.BytesSent > 0 && _bytesSent == 0) _bytesSent = _test.BytesSent;
+            if (_test.BytesReceived > 0 && _bytesReceived == 0) _bytesReceived = _test.BytesReceived;
+        }
+    }
+
+    /// <summary>Start a periodic timer that polls the API as a SignalR fallback.</summary>
+    private void StartPollingTimer()
+    {
+        _pollCts = new CancellationTokenSource();
+        _pollTimer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (await _pollTimer.WaitForNextTickAsync(_pollCts.Token))
+                {
+                    await PollLiveDataAsync();
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected on dispose
+            }
+        });
+    }
+
+    /// <summary>Poll the API for live data and update state + ring buffers.</summary>
+    private async Task PollLiveDataAsync()
+    {
+        try
+        {
+            // Skip poll when SignalR is actively delivering data (within last 3s)
+            if ((DateTimeOffset.UtcNow - _lastSignalRUpdate).TotalSeconds < 3)
+                return;
+
+            // Fetch data in parallel on background thread (IO-bound)
+            var liveTask = Api.GetTestLiveStatusAsync(TestId);
+            var bucketTask = Api.GetLatestMetricsBucketAsync(TestId);
+            await Task.WhenAll(liveTask, bucketTask);
+            var live = await liveTask;
+            var bucket = await bucketTask;
+
+            // Apply all state mutations on the UI thread
+            await InvokeAsync(async () =>
+            {
+                // Re-check after awaiting — SignalR may have delivered in the meantime
+                if ((DateTimeOffset.UtcNow - _lastSignalRUpdate).TotalSeconds < 2)
+                    return;
+
+                if (live is not null)
+                {
+                    _status = live.Status;
+                    _elapsed = live.Elapsed;
+
+                    bool isRunning = _status is "Running" or "Initializing";
+
+                    // Cumulative counters should never go backwards
+                    if (live.TotalRequests > 0)
+                        _totalRequests = Math.Max(_totalRequests, live.TotalRequests);
+                    if (live.TotalErrors > 0)
+                        _totalErrors = Math.Max(_totalErrors, live.TotalErrors);
+
+                    // Transient metrics: only update when running or non-zero
+                    // to preserve the final snapshot on stop
+                    if (isRunning)
+                    {
+                        _activeWorkers = live.ActiveWorkers;
+                    }
+                    else
+                    {
+                        if (live.ActiveWorkers > 0) _activeWorkers = live.ActiveWorkers;
+                    }
+
+                    // VUs and RPS: never overwrite with 0 (transient aggregation gaps)
+                    if (live.ActiveVirtualUsers > 0)
+                        _activeVUs = live.ActiveVirtualUsers;
+                    if ((live.RequestsPerSecond ?? 0) > 0)
+                        _rps = live.RequestsPerSecond ?? 0;
+
+                    // Latency & summary metrics: never overwrite with 0
+                    if (live.AvgMs > 0) _avgMs = live.AvgMs;
+                    if (live.MinMs > 0) _minMs = live.MinMs;
+                    if (live.MaxMs > 0) _maxMs = live.MaxMs;
+                    if (live.P50Ms > 0) _p50Ms = live.P50Ms;
+                    if (live.P75Ms > 0) _p75Ms = live.P75Ms;
+                    if (live.P90Ms > 0) _p90Ms = live.P90Ms;
+                    if (live.P95Ms > 0) _p95Ms = live.P95Ms;
+                    if (live.P99Ms > 0) _p99Ms = live.P99Ms;
+                    if (live.ErrorRate > 0) _errorRate = live.ErrorRate;
+                }
+
+                // Also try latest metrics bucket for more accurate percentiles
+                if (bucket is not null)
+                {
+                    if (bucket.AvgMs > 0) _avgMs = bucket.AvgMs;
+                    if (bucket.MinMs > 0) _minMs = bucket.MinMs;
+                    if (bucket.MaxMs > 0) _maxMs = bucket.MaxMs;
+                    if (bucket.P50Ms > 0) _p50Ms = bucket.P50Ms;
+                    if (bucket.P75Ms > 0) _p75Ms = bucket.P75Ms;
+                    if (bucket.P90Ms > 0) _p90Ms = bucket.P90Ms;
+                    if (bucket.P95Ms > 0) _p95Ms = bucket.P95Ms;
+                    if (bucket.P99Ms > 0) _p99Ms = bucket.P99Ms;
+                    if (bucket.RequestsPerSecond > 0) _rps = bucket.RequestsPerSecond;
+                    if (bucket.BytesSent > 0) _bytesSent = Math.Max(_bytesSent, bucket.BytesSent);
+                    if (bucket.BytesReceived > 0) _bytesReceived = Math.Max(_bytesReceived, bucket.BytesReceived);
+                }
+
+                // Append to ring buffers
+                AppendToRing(_rpsHistory, _rps);
+                AppendToRing(_errorsHistory, _totalErrors);
+                AppendToRing(_vusHistory, _activeVUs);
+                AppendToRing(_p50History, _p50Ms);
+                AppendToRing(_p90History, _p90Ms);
+                AppendToRing(_p95History, _p95Ms);
+                AppendToRing(_p99History, _p99Ms);
+                AppendToRing(_requestsHistory, _totalRequests);
+                AppendToRing(_avgMsHistory, _avgMs);
+                AppendToRing(_minMsHistory, _minMs);
+                AppendToRing(_maxMsHistory, _maxMs);
+                AppendToRing(_errorRateHistory, _errorRate);
+                AppendToRing(_successRateHistory, 100.0 - _errorRate);
+                AppendToRing(_bytesSentHistory, _bytesSent);
+                AppendToRing(_bytesReceivedHistory, _bytesReceived);
+
+                RebuildCharts();
+
+                // Stop polling when the test is no longer active
+                if (!IsActiveTest)
+                {
+                    StopPollingTimer();
+                    await LoadFinalResultsAsync();
+                }
+
+                StateHasChanged();
+            });
+        }
+        catch
+        {
+            // Swallow polling errors — will retry on next tick
+        }
+    }
+
+    private void StopPollingTimer()
+    {
+        _pollCts?.Cancel();
+        _pollTimer?.Dispose();
+        _pollTimer = null;
+    }
+
+    private void HandleTestProgress(TestProgressHubMessage msg)
+    {
+        if (msg.TestId != TestId) return;
+
+        InvokeAsync(() =>
+        {
+            _lastSignalRUpdate = DateTimeOffset.UtcNow;
+
+            _status = msg.Status;
+            _failureReason = msg.FailureReason;
+
+            bool isRunning = _status is "Running" or "Initializing";
+
+            // Cumulative counters should never go backwards
+            if (msg.TotalRequests > 0)
+                _totalRequests = Math.Max(_totalRequests, msg.TotalRequests);
+            if (msg.TotalErrors > 0)
+                _totalErrors = Math.Max(_totalErrors, msg.TotalErrors);
+
+            // Always update workers and elapsed unconditionally when running
+            if (isRunning)
+            {
+                _activeWorkers = msg.ActiveWorkers;
+                _elapsed = msg.ElapsedSeconds;
+            }
+            else
+            {
+                // When stopping/completed — only overwrite with non-zero to preserve snapshot
+                if (msg.ActiveWorkers > 0) _activeWorkers = msg.ActiveWorkers;
+                if (msg.ElapsedSeconds.HasValue) _elapsed = msg.ElapsedSeconds;
+            }
+
+            // VUs and RPS: never overwrite with 0 (transient gaps in aggregation)
+            if (msg.ActiveVirtualUsers > 0)
+                _activeVUs = msg.ActiveVirtualUsers;
+            if (msg.RequestsPerSecond > 0)
+                _rps = msg.RequestsPerSecond;
+
+            // Latency & summary metrics: NEVER overwrite with 0 —
+            // the final message often has LatestBucket=null → all zeros.
+            // Final values will be loaded from the API after test ends.
+            if (msg.AvgMs > 0) _avgMs = msg.AvgMs;
+            if (msg.MinMs > 0) _minMs = msg.MinMs;
+            if (msg.MaxMs > 0) _maxMs = msg.MaxMs;
+            if (msg.P50Ms > 0) _p50Ms = msg.P50Ms;
+            if (msg.P75Ms > 0) _p75Ms = msg.P75Ms;
+            if (msg.P90Ms > 0) _p90Ms = msg.P90Ms;
+            if (msg.P95Ms > 0) _p95Ms = msg.P95Ms;
+            if (msg.P99Ms > 0) _p99Ms = msg.P99Ms;
+            if (msg.ErrorRate > 0) _errorRate = msg.ErrorRate;
+
+            // Data transfer — never overwrite with 0
+            if (msg.BytesSent > 0) _bytesSent = Math.Max(_bytesSent, msg.BytesSent);
+            if (msg.BytesReceived > 0) _bytesReceived = Math.Max(_bytesReceived, msg.BytesReceived);
+
+            // Append to time-series ring buffers
+            AppendToRing(_rpsHistory, _rps);
+            AppendToRing(_errorsHistory, _totalErrors);
+            AppendToRing(_vusHistory, _activeVUs);
+            AppendToRing(_p50History, _p50Ms);
+            AppendToRing(_p90History, _p90Ms);
+            AppendToRing(_p95History, _p95Ms);
+            AppendToRing(_p99History, _p99Ms);
+            AppendToRing(_requestsHistory, _totalRequests);
+            AppendToRing(_avgMsHistory, _avgMs);
+            AppendToRing(_minMsHistory, _minMs);
+            AppendToRing(_maxMsHistory, _maxMs);
+            AppendToRing(_errorRateHistory, _errorRate);
+            AppendToRing(_successRateHistory, 100.0 - _errorRate);
+            AppendToRing(_bytesSentHistory, _bytesSent);
+            AppendToRing(_bytesReceivedHistory, _bytesReceived);
+
+            RebuildCharts();
+
+            // When test completes, reload full data from API + metrics for final stats
+            if (!IsActiveTest)
+            {
+                StopPollingTimer();
+                _ = LoadFinalResultsAsync();
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    private void HandleWorkerStatus(WorkerStatusHubMessage msg)
+    {
+        InvokeAsync(() =>
+        {
+            if (msg.Status == "Offline")
+                _workers.Remove(msg.WorkerId);
+            else
+                _workers[msg.WorkerId] = msg;
+
+            StateHasChanged();
+        });
+    }
+
+    private void HandleConnectionStateChanged(Microsoft.AspNetCore.SignalR.Client.HubConnectionState state)
+    {
+        _connectionState = state.ToString();
+        InvokeAsync(StateHasChanged);
+    }
+
+    // ─── Ring buffer helper ─────────────────────────────────
+
+    private static void AppendToRing(List<double> list, double value)
+    {
+        list.Add(value);
+        if (list.Count > MaxDataPoints)
+            list.RemoveAt(0);
+    }
+
+    // ─── Rebuild chart series from ring buffers ─────────────
+
+    private void RebuildCharts()
+    {
+        var count = Math.Max(_rpsHistory.Count, 1);
+        _chartLabels = Enumerable.Range(0, count)
+            .Select(i => i % 10 == 0 ? $"{i}s" : "")
+            .ToArray();
+
+        _sparkLabels = Enumerable.Range(0, Math.Max(_requestsHistory.Count, 1))
+            .Select(_ => "")
+            .ToArray();
+
+        _rpsSeries = new List<ChartSeries>
+        {
+            new() { Name = "Req/s", Data = _rpsHistory.ToArray() }
+        };
+
+        _errorsSeries = new List<ChartSeries>
+        {
+            new() { Name = "Errors", Data = _errorsHistory.ToArray() },
+            new() { Name = " ", Data = new double[count] },
+            new() { Name = "  ", Data = Enumerable.Repeat(Math.Max(_errorsHistory.DefaultIfEmpty(0).Max() * 1.2, 10.0), count).ToArray() },
+        };
+
+        _vusSeries = new List<ChartSeries>
+        {
+            new() { Name = "Threads", Data = _vusHistory.ToArray() },
+            new() { Name = " ", Data = new double[count] },
+        };
+
+        _latencySeries = new List<ChartSeries>
+        {
+            new() { Name = "P50", Data = _p50History.ToArray() },
+            new() { Name = "P90", Data = _p90History.ToArray() },
+            new() { Name = "P95", Data = _p95History.ToArray() },
+            new() { Name = "P99", Data = _p99History.ToArray() },
+        };
+
+        _requestsSparkSeries = new List<ChartSeries>
+        {
+            new() { Name = "Req", Data = _requestsHistory.ToArray() }
+        };
+
+        _errorsSparkSeries = new List<ChartSeries>
+        {
+            new() { Name = "Err", Data = _errorsHistory.ToArray() }
+        };
+
+        _avgMinMaxSeries = new List<ChartSeries>
+        {
+            new() { Name = "Avg", Data = _avgMsHistory.ToArray() },
+            new() { Name = "Min", Data = _minMsHistory.ToArray() },
+            new() { Name = "Max", Data = _maxMsHistory.ToArray() },
+        };
+
+        var percentFloor = new double[count];
+        var percentCeiling = Enumerable.Repeat(100.0, count).ToArray();
+
+        _errorRateSeries = new List<ChartSeries>
+        {
+            new() { Name = "Error Rate", Data = _errorRateHistory.ToArray() },
+            new() { Name = " ", Data = percentFloor },
+            new() { Name = "  ", Data = percentCeiling },
+        };
+
+        _successRateSeries = new List<ChartSeries>
+        {
+            new() { Name = "Success Rate", Data = _successRateHistory.ToArray() },
+            new() { Name = " ", Data = percentFloor },
+            new() { Name = "  ", Data = percentCeiling },
+        };
+
+        _dataTransferSeries = new List<ChartSeries>
+        {
+            new() { Name = "Bytes Sent", Data = _bytesSentHistory.ToArray() },
+            new() { Name = "Bytes Received", Data = _bytesReceivedHistory.ToArray() },
+        };
+    }
+
+    // ─── Data loading ───────────────────────────────────────
+
+    private async Task LoadTest()
+    {
+        try
+        {
+            _test = await Api.GetTestAsync(TestId);
+        }
+        catch
+        {
+            Snackbar.Add("Failed to load test details", Severity.Error);
+        }
+    }
+
+    /// <summary>
+    /// Load final test data from the API and metrics bucket, then transfer
+    /// to live display fields so results remain visible after the test ends.
+    /// </summary>
+    private async Task LoadFinalResultsAsync()
+    {
+        try
+        {
+            // Reload the test summary for lifecycle data (status, requests, errors, duration)
+            var updated = await Api.GetTestAsync(TestId);
+            if (updated is not null)
+            {
+                _test = updated;
+                _status = updated.Status;
+                if (updated.TotalRequests > 0)
+                    _totalRequests = Math.Max(_totalRequests, updated.TotalRequests);
+                if (updated.TotalErrors > 0)
+                    _totalErrors = Math.Max(_totalErrors, updated.TotalErrors);
+                _failureReason = updated.FailureReason;
+                if (updated.DurationSeconds.HasValue)
+                    _elapsed = updated.DurationSeconds;
+                _errorRate = _totalRequests > 0
+                    ? (double)_totalErrors / _totalRequests * 100.0
+                    : 0;
+                if (updated.WorkerCount > 0 && _activeWorkers == 0) _activeWorkers = updated.WorkerCount;
+                if (updated.TargetVirtualUsers > 0 && _activeVUs == 0) _activeVUs = updated.TargetVirtualUsers;
+            }
+
+            // Load all metrics from InfluxDB
+            var bucket = await Api.GetLatestMetricsBucketAsync(TestId);
+            if (bucket is not null)
+            {
+                if (bucket.AvgMs > 0) _avgMs = bucket.AvgMs;
+                if (bucket.MinMs > 0) _minMs = bucket.MinMs;
+                if (bucket.MaxMs > 0) _maxMs = bucket.MaxMs;
+                if (bucket.P50Ms > 0) _p50Ms = bucket.P50Ms;
+                if (bucket.P75Ms > 0) _p75Ms = bucket.P75Ms;
+                if (bucket.P90Ms > 0) _p90Ms = bucket.P90Ms;
+                if (bucket.P95Ms > 0) _p95Ms = bucket.P95Ms;
+                if (bucket.P99Ms > 0) _p99Ms = bucket.P99Ms;
+                if (bucket.RequestsPerSecond > 0) _rps = bucket.RequestsPerSecond;
+                if (bucket.BytesSent > 0) _bytesSent = Math.Max(_bytesSent, bucket.BytesSent);
+                if (bucket.BytesReceived > 0) _bytesReceived = Math.Max(_bytesReceived, bucket.BytesReceived);
+            }
+        }
+        catch
+        {
+            // Non-critical — live fields keep their last known values
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task StopTest()
+    {
+        try
+        {
+            await Api.StopTestAsync(TestId);
+            Snackbar.Add("Stop command sent", Severity.Success);
+        }
+        catch
+        {
+            Snackbar.Add("Failed to stop test", Severity.Error);
+        }
+    }
+
+    // ─── Formatting helpers ─────────────────────────────────
+
+    /// <summary>Format ms as "X.XX s" or "X ms" depending on magnitude.</summary>
+    private static string FormatDuration(double ms)
+    {
+        if (ms >= 1000)
+            return $"{ms / 1000.0:F2} s";
+        return $"{ms:F0} ms";
+    }
+
+    /// <summary>Format throughput as "1.2k req/s" or "345 req/s".</summary>
+    private static string FormatThroughput(double rps)
+    {
+        if (rps >= 1000)
+            return $"{rps / 1000.0:F2}k req/s";
+        return $"{rps:F1} req/s";
+    }
+
+    /// <summary>Format bytes as human-readable KB / MB / GB.</summary>
+    private static string FormatBytes(long bytes)
+    {
+        return bytes switch
+        {
+            >= 1_073_741_824 => $"{bytes / 1_073_741_824.0:F2} GB",
+            >= 1_048_576 => $"{bytes / 1_048_576.0:F2} MB",
+            >= 1_024 => $"{bytes / 1_024.0:F1} KB",
+            _ => $"{bytes} B"
+        };
+    }
+
+    private static Color LatencyColor(double ms) => ms switch
+    {
+        > 2000 => Color.Error,
+        > 1000 => Color.Warning,
+        _ => Color.Default
+    };
+
+    private static Color GetStatusColor(string status) => status switch
+    {
+        "Created" => Color.Info,
+        "Running" => Color.Success,
+        "Initializing" => Color.Info,
+        "Stopping" => Color.Warning,
+        "Completed" => Color.Default,
+        "Failed" => Color.Error,
+        "Cancelled" => Color.Warning,
+        _ => Color.Default
+    };
+
+    // ─── Dispose ────────────────────────────────────────────
+
+    public async ValueTask DisposeAsync()
+    {
+        // Stop polling timer
+        StopPollingTimer();
+        _pollCts?.Dispose();
+
+        SignalR.OnTestProgress -= HandleTestProgress;
+        SignalR.OnWorkerStatus -= HandleWorkerStatus;
+        SignalR.OnConnectionStateChanged -= HandleConnectionStateChanged;
+
+        try
+        {
+            await SignalR.LeaveTestGroupAsync(TestId);
+            await SignalR.LeaveWorkerFeedAsync();
+        }
+        catch
+        {
+            // Swallow on dispose
+        }
+    }
+}
