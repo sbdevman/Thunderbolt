@@ -1,0 +1,45 @@
+<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Folder Name="/plugins/">
+    <Project Path="plugins/Thunderbolt.Protocols.Example/Thunderbolt.Protocols.Example.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Thunderbolt.Agents/Thunderbolt.Agents.csproj" />
+    <Project Path="src/Thunderbolt.Api/Thunderbolt.Api.csproj" />
+    <Project Path="src/Thunderbolt.Coordinator/Thunderbolt.Coordinator.csproj" />
+    <Project Path="src/Thunderbolt.Core/Thunderbolt.Core.csproj" />
+    <Project Path="src/Thunderbolt.Dashboard/Thunderbolt.Dashboard.csproj" />
+    <Project Path="src/Thunderbolt.Engine/Thunderbolt.Engine.csproj" />
+    <Project Path="src/Thunderbolt.Metrics/Thunderbolt.Metrics.csproj" />
+    <Project Path="src/Thunderbolt.Persistence/Thunderbolt.Persistence.csproj" />
+    <Project Path="src/Thunderbolt.Plugins/Thunderbolt.Plugins.csproj" />
+    <Project Path="src/Thunderbolt.Scenarios/Thunderbolt.Scenarios.csproj" />
+    <Project Path="src/Thunderbolt.Streaming/Thunderbolt.Streaming.csproj" />
+    <Project Path="src/Thunderbolt.Worker/Thunderbolt.Worker.csproj" />
+  </Folder>
+  <Folder Name="/src/Thunderbolt.Protocols/">
+    <Project Path="src/Thunderbolt.Protocols/Thunderbolt.Protocols.Abstractions/Thunderbolt.Protocols.Abstractions.csproj" />
+    <Project Path="src/Thunderbolt.Protocols/Thunderbolt.Protocols.Amqp/Thunderbolt.Protocols.Amqp.csproj" />
+    <Project Path="src/Thunderbolt.Protocols/Thunderbolt.Protocols.Grpc/Thunderbolt.Protocols.Grpc.csproj" />
+    <Project Path="src/Thunderbolt.Protocols/Thunderbolt.Protocols.Http/Thunderbolt.Protocols.Http.csproj" />
+    <Project Path="src/Thunderbolt.Protocols/Thunderbolt.Protocols.Mqtt/Thunderbolt.Protocols.Mqtt.csproj" />
+    <Project Path="src/Thunderbolt.Protocols/Thunderbolt.Protocols.RawSocket/Thunderbolt.Protocols.RawSocket.csproj" />
+    <Project Path="src/Thunderbolt.Protocols/Thunderbolt.Protocols.WebSocket/Thunderbolt.Protocols.WebSocket.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <File Path="tests/Directory.Build.props" />
+    <Project Path="tests/Thunderbolt.Agents.Tests/Thunderbolt.Agents.Tests.csproj" />
+    <Project Path="tests/Thunderbolt.Api.Tests/Thunderbolt.Api.Tests.csproj" />
+    <Project Path="tests/Thunderbolt.Core.Tests/Thunderbolt.Core.Tests.csproj" />
+    <Project Path="tests/Thunderbolt.Engine.Tests/Thunderbolt.Engine.Tests.csproj" />
+    <Project Path="tests/Thunderbolt.Integration.Tests/Thunderbolt.Integration.Tests.csproj" />
+    <Project Path="tests/Thunderbolt.Metrics.Tests/Thunderbolt.Metrics.Tests.csproj" />
+    <Project Path="tests/Thunderbolt.Persistence.Tests/Thunderbolt.Persistence.Tests.csproj" />
+    <Project Path="tests/Thunderbolt.Protocols.Tests/Thunderbolt.Protocols.Tests.csproj" />
+    <Project Path="tests/Thunderbolt.Scenarios.Tests/Thunderbolt.Scenarios.Tests.csproj" />
+  </Folder>
+</Solution>
