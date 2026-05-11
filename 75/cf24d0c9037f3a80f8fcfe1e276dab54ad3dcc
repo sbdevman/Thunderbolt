@@ -1,0 +1,19 @@
+.gitignore
+  s_db8ee1c778007f::t_f040fea81deb8a 1-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.6",
+  "base_commit_sha": "75cf24d0c9037f3a80f8fcfe1e276dab54ad3dcc",
+  "prompts": {},
+  "sessions": {
+    "s_db8ee1c778007f": {
+      "agent_id": {
+        "tool": "github-copilot-jetbrains",
+        "id": "1778495080920",
+        "model": "unknown"
+      },
+      "human_author": "Saeid Babaei <saeid.babaei@boyner.com.tr>"
+    }
+  }
+}
