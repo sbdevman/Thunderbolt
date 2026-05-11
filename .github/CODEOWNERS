@@ -1,0 +1,18 @@
+# Default owner for everything
+* @sbdevman
+
+# Core engine
+src/Thunderbolt.Core/ @sbdevman
+src/Thunderbolt.Engine/ @sbdevman
+
+# Protocols
+src/Thunderbolt.Protocols/ @sbdevman
+
+# Infrastructure
+deploy/ @sbdevman
+docker/ @sbdevman
+docker-compose.yml @sbdevman
+
+# CI/CD
+.github/ @sbdevman
+

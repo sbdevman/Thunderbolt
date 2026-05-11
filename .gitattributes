@@ -1,0 +1,44 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+
+# .NET source files
+*.cs text diff=csharp
+*.csproj text
+*.sln text
+*.slnx text
+*.props text
+*.targets text
+
+# Configuration
+*.json text
+*.yaml text
+*.yml text
+*.xml text
+*.config text
+
+# Documentation
+*.md text diff=markdown
+*.txt text
+
+# Docker
+Dockerfile text
+
+# Shell
+*.sh text eol=lf
+
+# Windows
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.dll binary
+*.exe binary
+*.zip binary
+*.gz binary
+*.nupkg binary
+
