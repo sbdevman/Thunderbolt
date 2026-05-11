@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  DOTNET_VERSION: '10.0.x'
+  DOTNET_NOLOGO: true
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/thunderbolt
+
+jobs:
+  build-and-publish:
+    name: Build & Publish
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Extract version from tag
+        id: version
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
+
+      - name: Build & Test
+        run: |
+          dotnet restore Thunderbolt.slnx
+          dotnet build Thunderbolt.slnx --no-restore -c Release -p:Version=${{ steps.version.outputs.VERSION }}
+          dotnet test Thunderbolt.slnx --no-build -c Release --verbosity normal
+
+      - name: Publish services
+        run: |
+          dotnet publish src/Thunderbolt.Api -c Release -o out/api -p:Version=${{ steps.version.outputs.VERSION }}
+          dotnet publish src/Thunderbolt.Coordinator -c Release -o out/coordinator -p:Version=${{ steps.version.outputs.VERSION }}
+          dotnet publish src/Thunderbolt.Worker -c Release -o out/worker -p:Version=${{ steps.version.outputs.VERSION }}
+          dotnet publish src/Thunderbolt.Dashboard -c Release -o out/dashboard -p:Version=${{ steps.version.outputs.VERSION }}
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & Push Docker images
+        run: |
+          for SERVICE in api coordinator worker dashboard; do
+            docker build -f docker/Dockerfile.${SERVICE} -t ${{ env.IMAGE_PREFIX }}-${SERVICE}:${{ steps.version.outputs.VERSION }} -t ${{ env.IMAGE_PREFIX }}-${SERVICE}:latest .
+            docker push ${{ env.IMAGE_PREFIX }}-${SERVICE}:${{ steps.version.outputs.VERSION }}
+            docker push ${{ env.IMAGE_PREFIX }}-${SERVICE}:latest
+          done
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
+
