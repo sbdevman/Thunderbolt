@@ -1,0 +1,14 @@
+.gitignore
+  h_8ef2f7eabdff1c 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.6",
+  "base_commit_sha": "e093a46e22e4eae9ff7dbaa1dce4c3f26dfc6664",
+  "prompts": {},
+  "humans": {
+    "h_8ef2f7eabdff1c": {
+      "author": "Saeid Babaei <saeid.babaei@boyner.com.tr>"
+    }
+  }
+}
