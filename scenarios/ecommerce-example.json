@@ -1,0 +1,373 @@
+{
+  "name": "E-Commerce User Journey",
+  "description": "Simulates realistic user traffic on a sample e-commerce store — browsing categories, searching products, viewing product detail pages, adding items to cart, and proceeding to checkout. Uses a stepped load profile to progressively increase load and identify breaking points.",
+  "protocol": "http",
+  "loadProfile": {
+    "type": "steps",
+    "stages": [
+      { "users": 50,   "durationSeconds": 60  },
+      { "users": 150,  "durationSeconds": 120 },
+      { "users": 300,  "durationSeconds": 180 },
+      { "users": 500,  "durationSeconds": 180 },
+      { "users": 200,  "durationSeconds": 120 },
+      { "users": 50,   "durationSeconds": 60  }
+    ]
+  },
+  "steps": [
+    {
+      "name": "Homepage",
+      "type": "http_request",
+      "method": "GET",
+      "url": "https://demo.example.com",
+      "expectedStatusCodes": [200],
+      "failurePattern": "Access Denied|403 Forbidden|502 Bad Gateway|Service Unavailable",
+      "headers": {
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+      },
+      "thinkTimeMs": 2000,
+      "timeoutSeconds": 15,
+      "extractors": [
+        {
+          "type": "regex",
+          "name": "csrfToken",
+          "pattern": "<meta name=\"csrf-token\" content=\"([^\"]+)\""
+        },
+        {
+          "type": "cookie",
+          "name": "sessionId",
+          "pattern": "SESSION_ID",
+          "defaultValue": ""
+        },
+        {
+          "type": "header",
+          "name": "serverType",
+          "pattern": "X-Served-By",
+          "defaultValue": "unknown"
+        }
+      ]
+    },
+    {
+      "name": "Browse Women Category",
+      "type": "http_request",
+      "method": "GET",
+      "url": "https://demo.example.com/categories/women",
+      "expectedStatusCodes": [200],
+      "failurePattern": "Access Denied|403 Forbidden|502 Bad Gateway|Service Unavailable",
+      "headers": {
+        "X-CSRF-Token": "{{csrfToken}}",
+        "Cookie": "SESSION_ID={{sessionId}}",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Referer": "https://demo.example.com"
+      },
+      "thinkTimeMs": 3000,
+      "timeoutSeconds": 15,
+      "extractors": [
+        {
+          "type": "regex",
+          "name": "firstProductUrl",
+          "pattern": "<a[^>]+href=\"(/products/[^\"]+)\"[^>]*class=\"[^\"]*product-card",
+          "defaultValue": "/products/detail"
+        },
+        {
+          "type": "regex",
+          "name": "categoryId",
+          "pattern": "\"categoryId\"\\s*:\\s*\"([^\"]+)\"",
+          "defaultValue": "women"
+        }
+      ]
+    },
+    {
+      "name": "Search for Product",
+      "type": "http_request",
+      "method": "GET",
+      "url": "https://demo.example.com/search?q={{searchTerm}}",
+      "expectedStatusCodes": [200],
+      "failurePattern": "Access Denied|403 Forbidden|502 Bad Gateway|Service Unavailable",
+      "headers": {
+        "Cookie": "SESSION_ID={{sessionId}}",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Referer": "https://demo.example.com/categories/women"
+      },
+      "thinkTimeMs": 2500,
+      "timeoutSeconds": 15,
+      "extractors": [
+        {
+          "type": "regex",
+          "name": "searchResultCount",
+          "pattern": "\"totalCount\"\\s*:\\s*(\\d+)",
+          "defaultValue": "0"
+        },
+        {
+          "type": "regex",
+          "name": "searchProductUrl",
+          "pattern": "<a[^>]+href=\"(/products/[^\"]+)\"[^>]*class=\"[^\"]*product",
+          "defaultValue": "/products/detail"
+        }
+      ]
+    },
+    {
+      "name": "Browse Men Category",
+      "type": "http_request",
+      "method": "GET",
+      "url": "https://demo.example.com/categories/men",
+      "expectedStatusCodes": [200],
+      "failurePattern": "Access Denied|403 Forbidden|502 Bad Gateway|Service Unavailable",
+      "headers": {
+        "Cookie": "SESSION_ID={{sessionId}}",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Referer": "https://demo.example.com"
+      },
+      "thinkTimeMs": 2000,
+      "timeoutSeconds": 15,
+      "extractors": [
+        {
+          "type": "regex",
+          "name": "menCategoryId",
+          "pattern": "\"categoryId\"\\s*:\\s*\"([^\"]+)\"",
+          "defaultValue": "men"
+        },
+        {
+          "type": "regex",
+          "name": "menProductUrl",
+          "pattern": "<a[^>]+href=\"(/products/[^\"]+)\"[^>]*class=\"[^\"]*product-card",
+          "defaultValue": "/products/detail"
+        }
+      ]
+    },
+    {
+      "name": "View Product Detail Page",
+      "type": "http_request",
+      "method": "GET",
+      "url": "https://demo.example.com{{menProductUrl}}",
+      "expectedStatusCodes": [200],
+      "failurePattern": "Access Denied|403 Forbidden|502 Bad Gateway|Service Unavailable|Page Not Found|404",
+      "headers": {
+        "Cookie": "SESSION_ID={{sessionId}}",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Referer": "https://demo.example.com/categories/men"
+      },
+      "thinkTimeMs": 5000,
+      "timeoutSeconds": 15,
+      "extractors": [
+        {
+          "type": "regex",
+          "name": "productPrice",
+          "pattern": "\"price\"\\s*:\\s*([\\d.]+)",
+          "defaultValue": "0"
+        },
+        {
+          "type": "regex",
+          "name": "productName",
+          "pattern": "<h1[^>]*class=\"[^\"]*product-name[^\"]*\"[^>]*>([^<]+)</h1>",
+          "defaultValue": "Unknown Product"
+        },
+        {
+          "type": "regex",
+          "name": "dynamicProductId",
+          "pattern": "\"productId\"\\s*:\\s*\"([^\"]+)\"",
+          "defaultValue": "{{productId}}"
+        },
+        {
+          "type": "regex",
+          "name": "availableSizes",
+          "pattern": "\"size\"\\s*:\\s*\"([^\"]+)\"",
+          "defaultValue": "M"
+        }
+      ]
+    },
+    {
+      "name": "Filter Products by Brand",
+      "type": "http_request",
+      "method": "GET",
+      "url": "https://demo.example.com/categories/men/clothing?brand={{brandName}}",
+      "expectedStatusCodes": [200],
+      "failurePattern": "Access Denied|403 Forbidden|502 Bad Gateway|Service Unavailable",
+      "headers": {
+        "Cookie": "SESSION_ID={{sessionId}}",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+      },
+      "thinkTimeMs": 3000,
+      "timeoutSeconds": 15,
+      "extractors": [
+        {
+          "type": "regex",
+          "name": "filteredProductUrl",
+          "pattern": "<a[^>]+href=\"(/products/[^\"]+)\"[^>]*class=\"[^\"]*product",
+          "defaultValue": "/products/detail"
+        },
+        {
+          "type": "regex",
+          "name": "filteredResultCount",
+          "pattern": "\"totalCount\"\\s*:\\s*(\\d+)",
+          "defaultValue": "0"
+        }
+      ]
+    },
+    {
+      "name": "Add to Cart (API)",
+      "type": "http_request",
+      "method": "POST",
+      "url": "https://demo.example.com/api/cart/add",
+      "expectedStatusCodes": [200, 201],
+      "failurePattern": "\"error\"\\s*:|\"success\"\\s*:\\s*false|\"status\"\\s*:\\s*\"fail|Unauthorized|Forbidden",
+      "headers": {
+        "Cookie": "SESSION_ID={{sessionId}}",
+        "X-CSRF-Token": "{{csrfToken}}",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Referer": "https://demo.example.com{{menProductUrl}}",
+        "X-Requested-With": "XMLHttpRequest"
+      },
+      "body": "{\"productId\":\"{{dynamicProductId}}\",\"quantity\":1,\"size\":\"{{availableSizes}}\"}",
+      "contentType": "application/json",
+      "thinkTimeMs": 1500,
+      "timeoutSeconds": 10,
+      "extractors": [
+        {
+          "type": "json_path",
+          "name": "cartId",
+          "pattern": "cartId",
+          "defaultValue": ""
+        },
+        {
+          "type": "json_path",
+          "name": "cartItemCount",
+          "pattern": "itemCount",
+          "defaultValue": "1"
+        },
+        {
+          "type": "json_path",
+          "name": "cartMessage",
+          "pattern": "message",
+          "defaultValue": "added"
+        }
+      ]
+    },
+    {
+      "name": "View Cart",
+      "type": "http_request",
+      "method": "GET",
+      "url": "https://demo.example.com/cart",
+      "expectedStatusCodes": [200],
+      "failurePattern": "Access Denied|403 Forbidden|502 Bad Gateway|Service Unavailable",
+      "headers": {
+        "Cookie": "SESSION_ID={{sessionId}}",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+      },
+      "thinkTimeMs": 4000,
+      "timeoutSeconds": 15,
+      "extractors": [
+        {
+          "type": "regex",
+          "name": "cartTotalPrice",
+          "pattern": "\"totalPrice\"\\s*:\\s*([\\d.]+)",
+          "defaultValue": "0"
+        },
+        {
+          "type": "regex",
+          "name": "checkoutToken",
+          "pattern": "\"checkoutToken\"\\s*:\\s*\"([^\"]+)\"",
+          "defaultValue": ""
+        }
+      ]
+    },
+    {
+      "name": "Proceed to Checkout",
+      "type": "http_request",
+      "method": "GET",
+      "url": "https://demo.example.com/checkout",
+      "expectedStatusCodes": [200],
+      "failurePattern": "Access Denied|403 Forbidden|502 Bad Gateway|Service Unavailable",
+      "headers": {
+        "Cookie": "SESSION_ID={{sessionId}}",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Referer": "https://demo.example.com/cart"
+      },
+      "thinkTimeMs": 3000,
+      "timeoutSeconds": 15,
+      "extractors": [
+        {
+          "type": "regex",
+          "name": "orderToken",
+          "pattern": "\"orderToken\"\\s*:\\s*\"([^\"]+)\"",
+          "defaultValue": ""
+        },
+        {
+          "type": "regex",
+          "name": "paymentSessionId",
+          "pattern": "\"paymentSessionId\"\\s*:\\s*\"([^\"]+)\"",
+          "defaultValue": ""
+        }
+      ]
+    }
+  ],
+  "assertions": [
+    {
+      "type": "response_time_percentile",
+      "percentile": 50,
+      "maxMs": 800
+    },
+    {
+      "type": "response_time_percentile",
+      "percentile": 90,
+      "maxMs": 2000
+    },
+    {
+      "type": "response_time_percentile",
+      "percentile": 95,
+      "maxMs": 3000
+    },
+    {
+      "type": "response_time_percentile",
+      "percentile": 99,
+      "maxMs": 5000
+    },
+    {
+      "type": "error_rate",
+      "maxErrorRate": 0.01
+    },
+    {
+      "type": "throughput",
+      "minRps": 50
+    }
+  ],
+  "variables": {
+    "searchTerm": "dress",
+    "brandName": "nike",
+    "productId": "PROD-12345678"
+  },
+  "dataFeeder": {
+    "type": "json",
+    "strategy": "random",
+    "data": [
+      { "searchTerm": "dress",         "brandName": "nike",           "productId": "PROD-10001001" },
+      { "searchTerm": "shoes",         "brandName": "adidas",         "productId": "PROD-10002002" },
+      { "searchTerm": "handbag",       "brandName": "tommy+hilfiger", "productId": "PROD-10003003" },
+      { "searchTerm": "t-shirt",       "brandName": "levis",          "productId": "PROD-10004004" },
+      { "searchTerm": "jeans",         "brandName": "gap",            "productId": "PROD-10005005" },
+      { "searchTerm": "jacket",        "brandName": "columbia",       "productId": "PROD-10006006" },
+      { "searchTerm": "perfume",       "brandName": "dior",           "productId": "PROD-10007007" },
+      { "searchTerm": "watch",         "brandName": "fossil",         "productId": "PROD-10008008" },
+      { "searchTerm": "shirt",         "brandName": "ralph+lauren",   "productId": "PROD-10009009" },
+      { "searchTerm": "sneakers",      "brandName": "puma",           "productId": "PROD-10010010" }
+    ]
+  }
+}
+
