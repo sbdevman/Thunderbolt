@@ -9,6 +9,7 @@
   <ItemGroup>
     <PackageReference Include="Marten" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" VersionOverride="10.0.9" />
     <PackageReference Include="Npgsql" />
   </ItemGroup>
 
