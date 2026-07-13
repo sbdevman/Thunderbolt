@@ -20,6 +20,9 @@
     <PackageReference Include="Akka.Remote" />
     <PackageReference Include="Akka.Remote.Hosting" />
     <PackageReference Include="HdrHistogram" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="Serilog" />
   </ItemGroup>
 
